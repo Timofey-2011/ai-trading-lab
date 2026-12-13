@@ -1,0 +1,12 @@
+.venv/
+.local/
+__pycache__/
+.pytest_cache/
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.sqlite3
+*.sqlite3-*

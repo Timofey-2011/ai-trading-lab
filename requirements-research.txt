@@ -1,0 +1,5 @@
+-r requirements.txt
+alembic==1.20.1
+mlflow-skinny==3.18.1
+shap==0.54.1
+SQLAlchemy==2.1.10
