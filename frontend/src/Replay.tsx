@@ -2,14 +2,17 @@ import { CandlestickChart, Pause, Play, RotateCcw, SkipBack, SkipForward } from 
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, priceNumber, timestamp, useApi, type Candle, type Catalog, type PatternResult } from './api'
 import { Chart } from './Chart'
-import { PortfolioResults, type Portfolio } from './PortfolioResults'
+import { PortfolioComparison, type CoordinatorCoverage, type Portfolio } from './PortfolioResults'
 import { PatternExplorer } from './PatternExplorer'
+import { CoordinatorPortfolio } from './CoordinatorPortfolio'
 
 type Experiment = {
   id: number; asset: string; interval: string; start: number; end: number; count: number;
   cursor: number; revision: number; fee_bps: number; delay_bars: number; cached_history: boolean
 }
-type Replay = { experiment: Experiment; initial_balance: number; candles: Candle[]; portfolios: Portfolio[] }
+type Replay = {
+  experiment: Experiment; initial_balance: number; candles: Candle[]; portfolios: Portfolio[]; coordinator?: CoordinatorCoverage
+}
 const dateLabel = (time: number) => timestamp.format(time * 1000)
 const selectionKey = 'lab.replay'
 const storedSelection = () => Number(localStorage.getItem(selectionKey)) || undefined
@@ -57,6 +60,7 @@ export function ReplayPage({ portfolioOnly = false }: { portfolioOnly?: boolean 
   }
 
   return <>
+    {!portfolioOnly && <CoordinatorPortfolio />}
     {!portfolioOnly && <NewReplay onCreate={view => { setCreated(view); choose(view.experiment.id); saved.retry() }} />}
     <section className="panel">
       <div className="panel-heading">
@@ -77,7 +81,9 @@ export function ReplayPage({ portfolioOnly = false }: { portfolioOnly?: boolean 
       </div>
     </section>
     {current ? <ReplaySession key={`${current}:${portfolioOnly}`} id={current} portfolioOnly={portfolioOnly} /> :
-      saved.data && <section className="panel empty">{portfolioOnly ? <a className="button" href="#simulator">Создать эксперимент в симуляторе</a> : 'Экспериментов пока нет.'}</section>}
+      saved.data && (portfolioOnly ? <><PortfolioComparison expanded />
+        <a className="button" href="#simulator">Создать эксперимент в симуляторе</a></> :
+        <section className="panel empty">Экспериментов пока нет.</section>)}
   </>
 }
 
@@ -216,7 +222,7 @@ function ReplaySession({ id, portfolioOnly }: { id: number; portfolioOnly: boole
         <div className="chart-footer"><span>Время UTC · закрытые свечи</span><a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">График от TradingView</a></div>
       </>}
     </section>
-    <PortfolioResults portfolios={view.portfolios} initial={view.initial_balance} expanded={portfolioOnly} />
+    <PortfolioComparison replay={view} expanded={portfolioOnly} />
     <a className="button" href={portfolioOnly ? '#simulator' : '#portfolio'}>{portfolioOnly ? 'Открыть симулятор' : 'Подробности портфелей'}</a>
   </>
 }

@@ -1,12 +1,16 @@
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timezone
+from gzip import compress
+from io import BytesIO
+from json import dumps
 
 import numpy as np
 from fastapi.testclient import TestClient
 
+from lab.ensemble_research import book_asof, market_context, merge_votes
 from lab.execution import ExecutionCosts
 from lab.main import create_app
 from lab.market_day import Moscow, step_day
-from lab.research_archive import read_minutes, write_depth, write_minutes
+from lab.research_archive import read_depth_rows, read_minutes, write_depth, write_depth_day, write_minutes
 from lab.research_data import COUNT, HORIZON, WARMUP, aggregate, prepare_day
 from lab.walk_forward import folds, matched_random
 
@@ -103,3 +107,53 @@ def test_parquet_round_trip_and_depth_api_as_of(tmp_path):
         assert np.isclose(snapshot["spread_bps"], 10)
         assert snapshot["bid_depth_10bps_usdt"] == 999.5
         assert client.get(route + "&max_age_ms=500").json()["snapshot"] is None
+
+
+def test_daily_book_archive_and_features_use_as_of_observations(tmp_path):
+    pair = PAIRS[0]
+    stamp = int(datetime.combine(DAY, time(hour=1), timezone.utc).timestamp() * 1000)
+    sample = {"source": "fixture", "pair": pair, "bids": [[99.95, 10]], "asks": [[100.05, 8]]}
+    original = {**sample, "observed_ms": stamp - 1000}
+    future = {**sample, "observed_ms": stamp + 1000, "bids": [[99.95, 20]]}
+    write_depth_day(tmp_path, DAY, [original, future])
+    write_depth_day(tmp_path, DAY, [original, future])
+    write_depth(tmp_path, original)
+    rows = read_depth_rows(tmp_path, pair, stamp - 10_000, stamp + 10_000)
+    assert rows == [original, future]
+    times = [row["observed_ms"] for row in rows]
+    assert book_asof(rows, times, stamp) == book_asof(rows[:1], times[:1], stamp)
+    assert book_asof(rows, times, stamp, max_age_ms=500) is None
+    before = [{**row, "quote_volume": 100} for row in minutes(0, 15)]
+    changed = before[:13] + [{**row, "close": 200, "quote_volume": 400} for row in before[13:]]
+    np.testing.assert_array_equal(market_context({pair: before}, 12, pair), market_context({pair: changed}, 12, pair))
+
+
+def test_ensemble_research_api_selects_the_local_report(tmp_path):
+    with TestClient(create_app(tmp_path / "test.sqlite3"), base_url="http://localhost") as client:
+        route = "/api/research/ensemble"
+        assert client.get(route).json() == {"report": None}
+        (tmp_path / "ensemble-upgrade.json").write_text(dumps({"approved": False}), encoding="utf-8")
+        (tmp_path / "ensemble-book.json").write_text(dumps({"book": True}), encoding="utf-8")
+        assert client.get(route).json() == {"report": {"approved": False}}
+        assert client.get(route + "?dataset=book").json() == {"report": {"book": True}}
+        assert client.get(route + "?dataset=other").status_code == 422
+
+
+def test_correlated_votes_count_as_one_signed_feature():
+    votes = np.array([[1., 1., 0.], [1., -1., 1.], [-1., -1., 0.]])
+    np.testing.assert_array_equal(merge_votes(votes, (0, 1)), [[1, 0], [0, 1], [-1, 0]])
+    np.testing.assert_array_equal(votes[:, 1], [1, -1, -1])
+
+
+def test_tardis_import_rounds_availability_without_entering_the_next_utc_day(monkeypatch):
+    from scripts import archive_depth
+
+    start = int(datetime.combine(DAY, time(), timezone.utc).timestamp()) * 1_000_000
+    levels = [f"{side}[{index}].{key}" for index in range(5) for side in ("bids", "asks")
+              for key in ("price", "amount")]
+    header = ",".join(["exchange", "symbol", "local_timestamp", *levels])
+    local_times = [start + 1, start + 86_400_000_000 - 1]
+    lines = [header, *(f"binance,BTCUSDT,{stamp},99.9,1,100.1,1" + "," * 16 for stamp in local_times)]
+    monkeypatch.setattr(archive_depth, "urlopen", lambda *args, **kwargs: BytesIO(compress("\n".join(lines).encode())))
+    rows = list(archive_depth.import_tardis(DAY, "BTCUSDT", 2))
+    assert [row["observed_ms"] for row in rows] == [start // 1000 + 1]

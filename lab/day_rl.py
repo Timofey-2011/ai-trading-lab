@@ -4,8 +4,11 @@ from random import Random
 from typing import Literal
 
 
-RLPolicy = Literal["rl", "rl_frozen"]
-RL_POLICIES = ("rl", "rl_frozen")
+RLPolicy = Literal["rl", "rl_frozen", "rl_flow", "rl_flow_frozen"]
+TRAINING_POLICIES = ("rl", "rl_flow")
+FROZEN_POLICIES = ("rl_frozen", "rl_flow_frozen")
+FLOW_POLICIES = ("rl_flow", "rl_flow_frozen")
+RL_POLICIES = (*TRAINING_POLICIES, *FROZEN_POLICIES)
 VERSION = 1
 SEED = 42
 ALPHA = 0.15
@@ -54,12 +57,16 @@ def observe(votes, positions, equity, cash, index, count, slots):
     net = sum(position["value"] - position["cost"] for position in positions.values())
     pnl = (net > 0) - (net < 0)
     key = f"{int(buys)}:{int(sells)}:{len(positions)}:{len(ready)}:{regime}:{pnl}"
-    estimates = [vote["expected_net_bps"] for pair, vote in votes.items()
-                 if buys and pair not in positions and vote["vote"] == "up" and "expected_net_bps" in vote]
-    if estimates:
-        best = max(estimates)
-        bucket = -1 if best < 0 else 0 if best < 10 else 1
-        key = f"{key}:meta:{bucket}"
+    if buys:
+        candidates = [vote for pair, vote in votes.items() if pair not in positions and vote["vote"] == "up"]
+        bands = [vote["expected_net_band"] for vote in candidates if "expected_net_band" in vote]
+        estimates = [vote["expected_net_bps"] for vote in candidates if "expected_net_bps" in vote]
+        if bands:
+            key = f"{key}:meta_rank:{max(bands)}"
+        elif estimates:
+            best = max(estimates)
+            bucket = -1 if best < 0 else 0 if best < 10 else 1
+            key = f"{key}:meta:{bucket}"
     return key, tuple(actions.values())
 
 

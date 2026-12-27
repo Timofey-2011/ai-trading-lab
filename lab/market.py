@@ -63,6 +63,16 @@ def parse_candles(document, requested_at):
     return {"candles": bars}
 
 
+def parse_flow_candles(document, requested_at):
+    result = parse_candles(document, requested_at)
+    for row, bar in zip(document, result["candles"], strict=True):
+        total, taker_buy = map(numeric, (row[7], row[10]))
+        if not 0 <= taker_buy <= total:
+            raise ValueError("Invalid Binance taker volume")
+        bar.update(quote_volume=total, taker_buy_quote_volume=taker_buy)
+    return result
+
+
 def parse_quote(document, _requested_at):
     price = numeric(document["lastPrice"])
     volume = numeric(document["volume"])
@@ -143,14 +153,17 @@ class Market:
     def assets(self):
         return self._fetch("binance:assets", "/api/v3/exchangeInfo", {"symbolStatus": "TRADING"}, 900, parse_assets)
 
-    def candles(self, asset: str, interval: Interval, limit: int, start: int | None, end: int | None):
+    def candles(self, asset: str, interval: Interval, limit: int, start: int | None, end: int | None,
+                *, include_flow: bool = False):
         params = {"symbol": asset, "interval": interval, "limit": limit}
         if start is not None:
             params["startTime"] = start * 1000
         if end is not None:
             params["endTime"] = end * 1000 - 1
         key = f"binance:candles:{asset}:{interval}:{limit}:{start}:{end}"
-        series = self._fetch(key, "/api/v3/klines", params, 8, parse_candles)
+        if include_flow:
+            key += ":flow-v1"
+        series = self._fetch(key, "/api/v3/klines", params, 8, parse_flow_candles if include_flow else parse_candles)
         return {**series, "asset": asset, "interval": interval}
 
     def quote(self, asset: str):

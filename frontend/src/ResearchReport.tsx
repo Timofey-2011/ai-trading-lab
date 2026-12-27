@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { number, useApi } from './api'
+import { EnsembleResearch } from './EnsembleResearch'
+import { PortfolioStrategyResearch } from './PortfolioStrategyResearch'
 
 type Portfolio = { net_cents: number; trades: number; fees_cents: number; friction_cents: number; drawdown_pct: number }
 type Day = { day: string; meta: Portfolio; legacy: Portfolio; random: { median_net_cents: number }
@@ -27,7 +29,7 @@ export function ResearchReport() {
   const matrix = date && report?.snapshots[date]?.correlation_last_48_returns
   const total = (portfolio: 'meta' | 'legacy', metric: 'net_cents' | 'trades') =>
     test?.days.reduce((sum, day) => sum + day[portfolio][metric], 0) ?? 0
-  return <section className="panel portfolio">
+  return <><PortfolioStrategyResearch /><EnsembleResearch /><section className="panel portfolio">
     <div className="panel-heading"><div><h2>Walk-forward</h2><p>Исторические прогоны виртуального портфеля</p></div></div>
     <div className="day-saved">
       <label className="agent-field">Модель<select name="research_model" value={model} onChange={event => {
@@ -89,5 +91,5 @@ export function ResearchReport() {
           <td key={report.pairs[j]}>{value === null ? '—' : number.format(value)}</td>)}</tr>)}</tbody>
       </table></div>}
     </>}
-  </section>
+  </section></>
 }

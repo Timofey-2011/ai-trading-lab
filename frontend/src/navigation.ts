@@ -11,7 +11,7 @@ export const pages = [
   { id: 'portfolio', title: 'Портфель', icon: Wallet },
   { id: 'simulator', title: 'Симулятор', icon: History },
   { id: 'training', title: 'Обучение', icon: FlaskConical },
-  { id: 'analytics', title: 'Аналитика', icon: ChartNoAxesCombined, phase: 7, summary: 'Метрики, калибровка оценок, неопределённость и сравнение экспериментов.' },
+  { id: 'analytics', title: 'Аналитика', icon: ChartNoAxesCombined, summary: 'Сравнение портфельных стратегий и результаты проверок.' },
   { id: 'logs', title: 'Журнал', icon: ListChecks },
   { id: 'settings', title: 'Настройки', icon: Settings },
 ] as const

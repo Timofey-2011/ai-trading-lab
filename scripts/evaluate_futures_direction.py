@@ -2,6 +2,8 @@
 
 import argparse
 import json
+from bisect import bisect_right
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time
 from hashlib import sha256
@@ -13,7 +15,7 @@ import httpx
 
 from lab import day_rl
 from lab.execution import ExecutionCosts
-from lab.market import INTERVALS, numeric, parse_candles
+from lab.market import INTERVALS, numeric, parse_candles, parse_flow_candles
 from lab.market_day import Moscow, market_votes
 from scripts.evaluate_walk_forward import save_report
 
@@ -32,11 +34,13 @@ STRESS = ExecutionCosts(10, 6, 5)
 BEFORE_TRADE_COSTS = ExecutionCosts(0)
 
 
-def load_pair(client, day, pair, interval):
+def load_pair(client, day, pair, interval, *, require_flow=False):
     root = Path(".local/research/futures")
     cache = (root if interval == "5m" else root / interval) / f"{day}-{pair}.json"
-    if cache.exists():
-        return json.loads(cache.read_text(encoding="utf-8"))
+    cached = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else None
+    flow_fields = {"quote_volume", "taker_buy_quote_volume"}
+    if cached and (not require_flow or all(flow_fields <= bar.keys() for bar in cached["bars"])):
+        return cached
     start = int(datetime.combine(day, time(), Moscow).timestamp())
     step = INTERVALS[interval]
     count = 86400 // step
@@ -44,16 +48,23 @@ def load_pair(client, day, pair, interval):
     response = client.get("/fapi/v1/klines", params={"symbol": pair, "interval": interval, "limit": WARMUP + count,
                                                    "startTime": first * 1000, "endTime": end * 1000 - 1})
     response.raise_for_status()
-    bars = parse_candles(response.json(), clock())["candles"]
+    parse = parse_flow_candles if require_flow else parse_candles
+    bars = parse(response.json(), clock())["candles"]
     if [bar["time"] for bar in bars] != list(range(first, end, step)) or any(
         not bar["closed"] or bar["close_time"] != bar["time"] + step for bar in bars
     ):
         raise ValueError(f"{day} {pair}: incomplete futures candles.")
+    if cached:
+        if [{key: value for key, value in bar.items() if key not in flow_fields} for bar in bars] != cached["bars"]:
+            raise ValueError(f"{day} {pair}: futures candles differ from the cached snapshot.")
+        snapshot = {**cached, "bars": bars, "flow_observed_at": clock()}
+        save_report(snapshot, cache)
+        return snapshot
     response = client.get("/fapi/v1/fundingRate", params={"symbol": pair, "startTime": start * 1000,
                                                         "endTime": end * 1000 - 1, "limit": 1000})
     response.raise_for_status()
-    funding = [{"time_ms": row["fundingTime"], "rate": numeric(row["fundingRate"]), "mark": numeric(row["markPrice"])}
-               for row in response.json()]
+    funding = sorted(({"time_ms": row["fundingTime"], "rate": numeric(row["fundingRate"]),
+                       "mark": numeric(row["markPrice"])} for row in response.json()), key=lambda row: row["time_ms"])
     if not funding or any(row["mark"] <= 0 or not start * 1000 <= row["time_ms"] < end * 1000 for row in funding):
         raise ValueError(f"{day} {pair}: missing or invalid futures funding history.")
     snapshot = {"source": "binance-usdm-perpetual", "origin": ORIGIN, "pair": pair, "day": day.isoformat(), "interval": interval,
@@ -63,8 +74,11 @@ def load_pair(client, day, pair, interval):
 
 
 def funding_payment(position, rates, exit_at):
-    return sum(-position["direction"] * position["units"] * row["mark"] * row["rate"] for row in rates
-               if position["at"] * 1000 < row["time_ms"] <= exit_at * 1000)
+    """Accrue over (entry, exit] from rates ordered by settlement timestamp."""
+    left = bisect_right(rates, position["at"] * 1000, key=lambda row: row["time_ms"])
+    right = bisect_right(rates, exit_at * 1000, key=lambda row: row["time_ms"])
+    return sum(-position["direction"] * position["units"] * row["mark"] * row["rate"]
+               for row in rates[left:right])
 
 
 def fill_price(price, side, costs):
@@ -88,28 +102,34 @@ def signal_return(bars, rates, cursor, direction, costs, horizon):
     return 10_000 * (net - float(costs.fee_rate))
 
 
-def replay(day, snapshots, votes, directions, costs, *, horizon, entry_cutoff, learn=False):
+def replay(day, snapshots, votes, directions, costs, *, horizon, entry_cutoff, learn=False,
+           frozen_policy=None, signal_exits=False, warmup=WARMUP):
     free = peak = BUDGET
-    max_drawdown = fees = funding = 0.0
+    max_drawdown = fees = funding = friction = 0.0
     positions, pending, outcomes = {}, [], []
-    checkpoint = day_rl.new_checkpoint()
+    checkpoint = day_rl.new_checkpoint(frozen_policy)
+    actions = Counter()
+    queued_exits = set()
     for index, observed in enumerate(votes):
-        bars = {pair: snapshots[pair]["bars"][WARMUP + index] for pair in PAIRS}
+        bars = {pair: snapshots[pair]["bars"][warmup + index] for pair in PAIRS}
         at = bars[PAIRS[0]]["time"]
         for pair in tuple(positions):
             position = positions[pair]
-            if position["expires"] != index:
+            if position["expires"] != index and pair not in queued_exits:
                 continue
             net, payment, close_fee = settlement(position, bars[pair]["open"], snapshots[pair]["funding"], at, costs)
             free += position["margin"] + net
             fees += close_fee
             funding += payment
+            friction += position["units"] * abs(fill_price(bars[pair]["open"], -position["direction"], costs)
+                                                - bars[pair]["open"])
             outcomes.append((position["direction"], net - position["entry_fee"]))
             del positions[pair]
         for pair, direction, limit in pending:
             margin = min(limit, free) / (1 + float(costs.fee_rate))
             entry_fee = margin * float(costs.fee_rate)
             price = fill_price(bars[pair]["open"], direction, costs)
+            friction += (margin / price) * abs(price - bars[pair]["open"])
             free -= margin + entry_fee
             fees += entry_fee
             positions[pair] = {"margin": margin, "entry_price": price, "entry_fee": entry_fee, "units": margin / price,
@@ -128,7 +148,7 @@ def replay(day, snapshots, votes, directions, costs, *, horizon, entry_cutoff, l
         has_time = index < entry_cutoff
         eligible = {pair: 1 if vote["vote"] == "up" else -1 for pair, vote in observed.items()
                     if has_time and vote["vote"] in directions and pair not in positions}
-        allow = True
+        allow = allow_exits = True
         if learn:
             rl_votes = {pair: {"vote": "up" if pair in eligible else "skip"} for pair in PAIRS}
             rl_positions = {pair: {"value": marked[pair], "cost": pos["margin"] + pos["entry_fee"],
@@ -138,19 +158,39 @@ def replay(day, snapshots, votes, directions, costs, *, horizon, entry_cutoff, l
             checkpoint, event = day_rl.decide(checkpoint, observation=observation, equity=equity, budget=BUDGET,
                                               train=True, day=day.isoformat(), index=index)
             allow = day_rl.ACTIONS.get(event["action"], (False, False))[0]
+        if frozen_policy is not None:
+            rl_positions = {pair: {"value": marked[pair], "cost": pos["margin"] + pos["entry_fee"],
+                                   "expires": pos["expires"] - 1} for pair, pos in positions.items()}
+            observation = ((None, ()) if index == len(votes) - 1 else
+                           day_rl.observe(observed, rl_positions, equity * 100, free * 100, index, len(votes), 3))
+            checkpoint, event = day_rl.decide(checkpoint, observation=observation, equity=equity, budget=BUDGET,
+                                              train=False, day=day.isoformat(), index=index)
+            allow, allow_exits = day_rl.ACTIONS.get(event["action"], (False, False))
+            if event["action"] is not None:
+                actions[event["action"]] += 1
+        queued_exits = ({pair for pair, position in positions.items()
+                         if observed[pair]["vote"] == "down" and position["direction"] == 1
+                         and position["expires"] > index + 1} if signal_exits and allow_exits else set())
         pending = []
         if allow:
             ranked = sorted(eligible, key=lambda pair: (abs(observed[pair]["up"] - observed[pair]["down"]),
                                                         observed[pair]["strength"], pair), reverse=True)
             available = free
-            for pair in ranked[:3 - len(positions)]:
+            exits_next = queued_exits | {pair for pair, pos in positions.items() if pos["expires"] == index + 1}
+            slots = 3 - len(positions) + (len(exits_next) if signal_exits else 0)
+            for pair in ranked[:slots]:
                 limit = min(available, equity * .20)
                 if limit > 0:
                     pending.append((pair, eligible[pair], limit))
                     available -= limit
-    assert not positions and not pending
+    assert not positions and not pending and not queued_exits
     assert abs(sum(net for _, net in outcomes) - (free - BUDGET)) < 1e-8
-    return {"net": free - BUDGET, "fees": fees, "funding": funding, "drawdown_pct": max_drawdown,
+    diagnostics = {}
+    if frozen_policy is not None:
+        assert checkpoint["q"] == frozen_policy["q"] and checkpoint["day_updates"] == 0
+        diagnostics = {"rl_actions": dict(actions), "rl_updates": checkpoint["day_updates"]}
+    return {**diagnostics, "net": free - BUDGET, "fees": fees, "funding": funding, "friction": friction, "drawdown_pct": max_drawdown,
+            "trades": len(outcomes), "wins": sum(net > 0 for _, net in outcomes),
             "longs": sum(side == 1 for side, _ in outcomes), "shorts": sum(side == -1 for side, _ in outcomes),
             "long_net": sum(net for side, net in outcomes if side == 1),
             "short_net": sum(net for side, net in outcomes if side == -1)}

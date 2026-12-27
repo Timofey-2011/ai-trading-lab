@@ -4,7 +4,7 @@ import argparse
 import csv
 import gzip
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 from io import TextIOWrapper
 from time import sleep
 from pathlib import Path
@@ -14,11 +14,13 @@ from fastapi.testclient import TestClient
 
 from lab.main import create_app
 from lab.market import SYMBOL
-from lab.research_archive import ROOT, write_depth
+from lab.research_archive import ROOT, write_depth, write_depth_day
 
 
 def import_tardis(day, pair, count):
     source = f"https://datasets.tardis.dev/v1/binance/book_snapshot_5/{day:%Y/%m/%d}/{pair}.csv.gz"
+    first = int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp()) * 1000
+    end = first + 86_400_000
     previous_minute = None
     with urlopen(source, timeout=15) as stream, gzip.GzipFile(fileobj=stream) as compressed:
         for row in csv.DictReader(TextIOWrapper(compressed, encoding="utf-8", newline="")):
@@ -26,6 +28,8 @@ def import_tardis(day, pair, count):
                 raise ValueError("Источник архива или пара в строке не совпадает с запросом.")
             # Round availability up so conversion to milliseconds cannot expose a future message.
             observed = (int(row["local_timestamp"]) + 999) // 1000
+            if not first <= observed < end:
+                continue
             minute = observed // 60_000
             if minute == previous_minute:
                 continue
@@ -50,12 +54,20 @@ def main():
     parser.add_argument("--pair", default="BTCUSDT", help="USDT pair for the Tardis sample.")
     parser.add_argument("--samples", type=int, default=1)
     parser.add_argument("--seconds", type=int, default=10)
+    parser.add_argument("--full-day", action="store_true", help="Store minute samples from the selected Tardis day in one Parquet file.")
     args = parser.parse_args()
     if not 1 <= args.samples <= 1000 or not 5 <= args.seconds <= 300:
         parser.error("Choose 1–1000 observations, at intervals of 5–300 seconds.")
+    if args.full_day and not args.tardis_day:
+        parser.error("--full-day requires --tardis-day.")
     if args.tardis_day:
         if args.tardis_day.day != 1 or args.pair != args.pair.upper() or not SYMBOL.fullmatch(args.pair):
             parser.error("The public archive sample needs the first UTC day of a month and an uppercase USDT pair.")
+        if args.full_day:
+            rows = list(import_tardis(args.tardis_day, args.pair, 1440))
+            write_depth_day(ROOT, args.tardis_day, rows)
+            print(args.tardis_day, args.pair, len(rows), flush=True)
+            return
         fetched = 0
         for snapshot in import_tardis(args.tardis_day, args.pair, args.samples):
             write_depth(ROOT, snapshot)

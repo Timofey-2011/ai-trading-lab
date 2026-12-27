@@ -4,6 +4,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .coordinator_replay import coordinator_replay
 from .market import INTERVALS, SYMBOL, Interval, Market
 
 START_BALANCE = 1000.0
@@ -139,11 +140,15 @@ def simulate(config, bars, cursor):
     return [portfolio.summary(name) for name, portfolio in portfolios.items()]
 
 
-def replay_view(row):
+def replay_view(row, coordinator_archive=None):
     meta, bars, cursor, revision = row
     if meta["engine_version"] != ENGINE_VERSION:
         raise ReplayError("Для этого эксперимента требуется другая версия симулятора.")
+    candles = bars[:cursor]
+    portfolios = simulate(meta, bars, cursor)
+    coordinator, coverage = (coordinator_replay(coordinator_archive, bars[0]["time"], candles, START_BALANCE)
+                             if coordinator_archive is not None else ([], {"status": "archive_missing"}))
     return {
         "experiment": {**meta, "cursor": cursor, "revision": revision}, "initial_balance": START_BALANCE,
-        "candles": bars[:cursor], "portfolios": simulate(meta, bars, cursor),
+        "candles": candles, "portfolios": portfolios+coordinator, "coordinator": coverage,
     }

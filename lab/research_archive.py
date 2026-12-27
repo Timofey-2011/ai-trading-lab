@@ -2,6 +2,7 @@
 
 import json
 import os
+from datetime import datetime, timezone
 from hashlib import sha256
 from math import isfinite
 from pathlib import Path
@@ -94,14 +95,46 @@ def write_depth(root, snapshot):
     _write(path, "SELECT ?::BIGINT AS observed_ms, ?::VARCHAR AS payload", [row["observed_ms"], payload])
 
 
-def read_depth(root, pair, at, max_age_ms):
+def write_depth_day(root, day, snapshots):
+    rows = [normalize_depth(snapshot) for snapshot in snapshots]
+    if not rows:
+        raise ValueError("Для импорта нужен хотя бы один снимок.")
+    source, pair = rows[0]["source"], rows[0]["pair"]
+    timestamps = [row["observed_ms"] for row in rows]
+    if timestamps != sorted(set(timestamps)) or any(
+        row["pair"] != pair or row["source"] != source
+        or datetime.fromtimestamp(row["observed_ms"] // 1000, timezone.utc).date() != day
+        for row in rows
+    ):
+        raise ValueError("Дневной архив должен содержать упорядоченные снимки одной пары и источника за дату UTC.")
+    source_key = sha256(source.encode()).hexdigest()[:16]
+    path = root / "depth-daily-v1" / pair / f"{day.isoformat()}-{source_key}.parquet"
+    payloads = [json.dumps(row, separators=(",", ":"), allow_nan=False) for row in rows]
+    _write(path, "SELECT unnest(?::BIGINT[]) AS observed_ms, unnest(?::VARCHAR[]) AS payload",
+           [timestamps, payloads])
+
+
+def read_depth_rows(root, pair, first, last):
     folder = root / "depth-v1" / pair
-    files = [str(file) for file in folder.glob("*.parquet") if at - max_age_ms <= int(file.stem.split("-")[0]) <= at]
+    files = [str(file) for file in folder.glob("*.parquet") if first <= int(file.stem.split("-")[0]) <= last]
+    first_date = datetime.fromtimestamp(first // 1000, timezone.utc).date().isoformat()
+    last_date = datetime.fromtimestamp(last // 1000, timezone.utc).date().isoformat()
+    daily = root / "depth-daily-v1" / pair
+    files.extend(str(file) for file in daily.glob("*.parquet") if first_date <= file.name[:10] <= last_date)
     if not files:
-        return None
+        return []
     with duckdb.connect(config={"threads": 1, "memory_limit": "256MB"}) as db:
-        [(payload,)] = db.read_parquet(files).order("observed_ms DESC, payload").limit(1).project("payload").fetchall()
-    snapshot = json.loads(payload)
+        rows = db.execute("""SELECT payload FROM read_parquet(?) WHERE observed_ms BETWEEN ? AND ?
+                             QUALIFY row_number() OVER (PARTITION BY observed_ms ORDER BY payload) = 1
+                             ORDER BY observed_ms""", [files, first, last]).fetchall()
+    return [json.loads(payload) for (payload,) in rows]
+
+
+def read_depth(root, pair, at, max_age_ms):
+    snapshots = read_depth_rows(root, pair, at - max_age_ms, at)
+    if not snapshots:
+        return None
+    snapshot = snapshots[-1]
     bid, ask = snapshot["bids"][0][0], snapshot["asks"][0][0]
     mid = (bid + ask) / 2
     return {**snapshot, "spread_bps": 10_000 * (ask - bid) / mid, "age_ms": at - snapshot["observed_ms"],

@@ -14,6 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import day_rl, demo
 from .agent_store import AgentConflict, AgentStore
 from .agents import advance_state, assess, model_for
+from .coordinator_replay import ARCHIVE_NAME
 from .day_store import DayStore
 from .execution import ExecutionCosts
 from .market import BASE_URL, INTERVALS, SYMBOL, Interval, Market, MarketUnavailable, UnknownMarketAsset
@@ -63,6 +64,7 @@ def create_app(database: Path = ROOT / ".local" / "lab.sqlite3", *, serve_ui: bo
     store = Store(database)
     agent_store = AgentStore(store)
     days = DayStore(store)
+    coordinator_archive = database.with_name(ARCHIVE_NAME)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -114,6 +116,32 @@ def create_app(database: Path = ROOT / ".local" / "lab.sqlite3", *, serve_ui: bo
             return {"report": None}
         return {"report": loads(data)}
 
+    @app.get("/api/research/ensemble")
+    def research_ensemble(dataset: Literal["candles", "book"] = "candles"):
+        filename = "ensemble-book.json" if dataset == "book" else "ensemble-upgrade.json"
+        try:
+            data = (database.parent / filename).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return {"report": None}
+        return {"report": loads(data)}
+
+    @app.get("/api/research/portfolio-strategies")
+    def research_portfolio_strategy(
+        strategy: Literal["trend", "carry", "carry-extended", "delivery", "spot-futures", "carry-combinations",
+                          "rotation-agents", "monthly-rotation", "five-percent", "intraday-evolution",
+                          "coordinator"] = "trend",
+    ):
+        filename = {"trend": "slow-trend.json", "carry": "carry-study.json", "carry-extended": "carry-extended.json",
+                    "delivery": "delivery-basis.json", "spot-futures": "spot-vs-futures.json",
+                    "carry-combinations": "carry-combinations.json", "rotation-agents": "rotation-agents.json",
+                    "monthly-rotation": "monthly-rotation.json", "five-percent": "five-percent-monthly.json",
+                    "intraday-evolution": "intraday-evolution.json", "coordinator": "coordinator-primary.json"}[strategy]
+        try:
+            data = (database.parent / filename).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return {"report": None}
+        return {"report": loads(data)}
+
     @app.post("/api/market-days", status_code=201)
     def start_market_day(config: DayStart):
         request = config.model_dump(mode="json", exclude={"request_id"}, exclude_none=True)
@@ -125,9 +153,12 @@ def create_app(database: Path = ROOT / ".local" / "lab.sqlite3", *, serve_ui: bo
                 source = require_day(config.rl_source_id)
                 previous = source["setup"]
                 checkpoint = source["state"].get("rl")
-                if (previous.get("exit_policy") != "rl" or source["cursor"] != previous["count"]
+                if (previous.get("exit_policy") not in day_rl.TRAINING_POLICIES
+                        or source["cursor"] != previous["count"]
                         or not checkpoint or checkpoint["version"] != day_rl.VERSION):
                     raise ReplayError("Выберите завершённый день обучения текущей версии RL.")
+                if (previous["exit_policy"] in day_rl.FLOW_POLICIES) != (config.exit_policy in day_rl.FLOW_POLICIES):
+                    raise ReplayError("Выберите таблицу, обученную в том же режиме RL.")
                 if previous["day"] >= config.day.isoformat() or previous["interval"] != config.interval:
                     raise ReplayError("День обучения должен быть раньше нового дня и использовать тот же интервал свечей.")
             setup, candles = load_day(app.state.market, config)
@@ -147,7 +178,7 @@ def create_app(database: Path = ROOT / ".local" / "lab.sqlite3", *, serve_ui: bo
             source = require_day(day_id)
             previous = source["setup"]
             checkpoint = source["state"].get("rl")
-            if (previous.get("exit_policy") != "rl" or source["cursor"] != previous["count"]
+            if (previous.get("exit_policy") not in day_rl.TRAINING_POLICIES or source["cursor"] != previous["count"]
                     or not checkpoint or checkpoint["version"] != day_rl.VERSION):
                 raise ReplayError("Для повтора выберите завершённый прогон обучения RL.")
             setup = {
@@ -291,14 +322,14 @@ def create_app(database: Path = ROOT / ".local" / "lab.sqlite3", *, serve_ui: bo
     def create_replay(config: ReplayConfig):
         meta, bars = load_history(app.state.market, config)
         replay_id = store.create_replay(meta, bars)
-        return replay_view(store.replay(replay_id))
+        return replay_view(store.replay(replay_id), coordinator_archive)
 
     @app.get("/api/replays/{replay_id}")
     def get_replay(replay_id: Annotated[int, PathParam(ge=1, le=2**63 - 1)]):
         row = store.replay(replay_id)
         if row is None:
             raise HTTPException(404, "Эксперимент не найден.")
-        return replay_view(row)
+        return replay_view(row, coordinator_archive)
 
     @app.get("/api/replays/{replay_id}/patterns")
     def replay_patterns(
@@ -323,7 +354,7 @@ def create_app(database: Path = ROOT / ".local" / "lab.sqlite3", *, serve_ui: bo
                 raise HTTPException(422, "Позиция выходит за границы эксперимента.")
             if change.cursor != row[2]:
                 raise HTTPException(409, "Эксперимент изменён в другой вкладке. Загружена актуальная позиция.")
-        return replay_view(row)
+        return replay_view(row, coordinator_archive)
 
     @app.get("/api/demo/assets")
     def assets():

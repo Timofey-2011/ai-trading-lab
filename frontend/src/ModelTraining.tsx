@@ -94,6 +94,7 @@ function TrainForm({ onCreate }: { onCreate: (id: number) => void }) {
 
   return <section className="panel">
     <div className="panel-heading"><div><h2>Сравнение моделей</h2><p>Направление цены через выбранное число свечей · Binance Spot · до 1 000 свечей</p></div></div>
+    <p className="notice">После обучения выберите прогон в разделе «ИИ-агенты» → «Одна пара». Для обучения RL используйте «Торговый день».</p>
     <form className="replay-form" onSubmit={submit}>
       <label>Пара с USDT<input name="asset" defaultValue="BTCUSDT" maxLength={28} required /></label>
       <label>Интервал<select value={interval} onChange={event => {

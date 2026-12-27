@@ -16,6 +16,7 @@ from .day_patterns import PATTERN_POLICIES, exit_pattern_features, group_vote, p
 from .execution import ExecutionCosts
 from .market import INTERVALS, SYMBOL, MarketUnavailable, UnknownMarketAsset
 from .market_features import market_indicators
+from .order_flow import FLOW_BARS, MIN_SELL_SHARE, taker_sell_share
 from .replay import ReplayError
 
 Moscow = timezone(timedelta(hours=3))
@@ -40,7 +41,9 @@ class DayStart(BaseModel):
 
     @model_validator(mode="after")
     def validate_rl_source(self):
-        if self.exit_policy == "rl_frozen" and self.rl_source_id is None:
+        if self.exit_policy in day_rl.FLOW_POLICIES and self.interval != "5m":
+            raise ValueError("Режим с потоком сделок использует пятиминутные свечи.")
+        if self.exit_policy in day_rl.FROZEN_POLICIES and self.rl_source_id is None:
             raise ValueError("Для проверки выберите завершённый день обучения RL.")
         if self.rl_source_id is not None and self.exit_policy not in day_rl.RL_POLICIES:
             raise ValueError("День обучения RL доступен только для стратегий RL.")
@@ -72,10 +75,12 @@ def load_day(market, config):
     step = INTERVALS[config.interval]
     first = start - step * WARMUP
     expected = list(range(first, end, step))
+    with_flow = config.exit_policy in day_rl.FLOW_POLICIES
 
     def fetch(pair):
         try:
-            data = market.candles(pair, config.interval, len(expected), first, end)
+            data = market.candles(pair, config.interval, len(expected), first, end,
+                                  **({"include_flow": True} if with_flow else {}))
         except UnknownMarketAsset:
             return pair, None, "Пара отсутствует у источника."
         except MarketUnavailable:
@@ -99,7 +104,7 @@ def load_day(market, config):
         "pairs": list(data), "excluded": excluded,
         "cached": [pair for pair, bars, note in rows if bars and note],
         "warmup": WARMUP, "fee_bps": FEE_BPS,
-        "horizon": ENTRY_HORIZON if config.exit_policy in ENTRY_LABELS or config.exit_policy in PORTFOLIO_MODES
+        "horizon": ENTRY_HORIZON if with_flow or config.exit_policy in ENTRY_LABELS or config.exit_policy in PORTFOLIO_MODES
         else HORIZON, "source": "binance-spot",
         **({"exit_policy": config.exit_policy} if config.exit_policy else {}),
         **({"rl_source_id": config.rl_source_id} if config.rl_source_id else {}),
@@ -148,6 +153,7 @@ def step_day(day, *, observed_votes=None, portfolio_exit: PortfolioExitRule | No
     entry_only = policy in ENTRY_LABELS
     exit_experiment = policy in PORTFOLIO_MODES
     uses_rl = policy in day_rl.RL_POLICIES
+    uses_flow = policy in day_rl.FLOW_POLICIES
     uses_exit_learning = policy is not None and not (entry_only or exit_experiment or uses_rl)
     if exit_experiment:
         portfolio_exit = PORTFOLIO_MODES[policy]
@@ -229,13 +235,22 @@ def step_day(day, *, observed_votes=None, portfolio_exit: PortfolioExitRule | No
                  for pair, position in positions.items()}
     equity = cash + sum(position["value"] for position in positions.values())
     allow_entries = allow_signal_exits = True
+    rl_votes = votes
+    if uses_flow:
+        rl_votes = {}
+        for pair, vote in votes.items():
+            recent = data[pair][offset + 1 - FLOW_BARS:offset + 1]
+            sell_share = taker_sell_share((bar["quote_volume"], bar["taker_buy_quote_volume"]) for bar in recent)
+            confirmed = sell_share is not None and sell_share >= MIN_SELL_SHARE
+            rl_votes[pair] = {**vote, "taker_sell_share": sell_share,
+                              "vote": "skip" if vote["vote"] == "down" and not confirmed else vote["vote"]}
     if uses_rl:
         observation = (None, ()) if index == setup["count"] - 1 else day_rl.observe(
-            votes, positions, equity, cash, index, setup["count"], MAX_POSITIONS
+            rl_votes, positions, equity, cash, index, setup["count"], MAX_POSITIONS
         )
         rl_state, rl_event = day_rl.decide(
             state["rl"] if "rl" in state else day_rl.new_checkpoint(),
-            observation=observation, equity=equity, budget=setup["budget"], train=policy == "rl",
+            observation=observation, equity=equity, budget=setup["budget"], train=policy in day_rl.TRAINING_POLICIES,
             day=setup["day"], index=index,
         )
         allow_entries, allow_signal_exits = day_rl.ACTIONS.get(rl_event["action"], (False, False))
@@ -251,10 +266,11 @@ def step_day(day, *, observed_votes=None, portfolio_exit: PortfolioExitRule | No
     orders = []
     for pair, position in positions.items():
         last_exit = index == setup["count"] - 2
-        down = allow_signal_exits and votes[pair]["vote"] == "down" and policy != "timer" and not exit_experiment
+        down = allow_signal_exits and rl_votes[pair]["vote"] == "down" and policy != "timer" and not exit_experiment
         expired = index >= position["expires"]
         sell = last_exit or down or expired
         reason = ("Конец торгового дня" if last_exit else
+                  "Сигнал вниз подтверждён потоком продаж" if down and uses_flow else
                   "Согласованный сигнал вниз" if down else "Истёк горизонт позиции")
         if portfolio_exit is not None and not sell:
             marked = cents(Decimal(position["units"]) * costs.price(indexed_price(pair, "close"), "sell"))
@@ -291,13 +307,15 @@ def step_day(day, *, observed_votes=None, portfolio_exit: PortfolioExitRule | No
     last_entry = setup["count"] - 1 - horizon if exit_experiment else setup["count"] - 2
     if allow_entries and index < last_entry:
         ranked = sorted((pair for pair in votes if pair not in positions and votes[pair]["vote"] == "up"),
-                        key=lambda pair: (0, 0, pair) if exit_experiment else
-                        (votes[pair]["up"] - votes[pair]["down"], votes[pair]["strength"], pair),
+                        key=lambda pair: (0, 0, 0, pair) if exit_experiment else
+                        (votes[pair].get("entry_score_bps", 0), votes[pair]["up"] - votes[pair]["down"],
+                         votes[pair]["strength"], pair),
                         reverse=True)
         available = cash
         for pair in ranked[:MAX_POSITIONS - len(positions) + len(orders)]:
             agreement = votes[pair]["up"] - votes[pair]["down"]
             portion = 20 if exit_experiment else 30 if agreement >= 4 else 20 if agreement >= 3 else 10
+            portion = setup.get("entry_allocation_pct", portion)
             budget = min(available, equity * portion // 100)
             if budget < 2:
                 continue
@@ -306,10 +324,12 @@ def step_day(day, *, observed_votes=None, portfolio_exit: PortfolioExitRule | No
                      "reason": f"Согласие {votes[pair]['up']}:{votes[pair]['down']} · лимит {portion}% капитала"}
             if entry_only:
                 order["reason"] = f"{ENTRY_LABELS[policy]} · лимит {portion}% капитала"
+            elif "entry_score_bps" in votes[pair]:
+                order["reason"] = f"Оценка {votes[pair]['entry_score_bps']:+.1f} б.п. · лимит {portion}% капитала"
             if measure_signals:
                 order["signal_margin"] = agreement
             orders.append(order)
-    event = {"cursor": index + 1, "at": at, "votes": votes, "fills": fills, "orders": orders, "equity": equity}
+    event = {"cursor": index + 1, "at": at, "votes": rl_votes, "fills": fills, "orders": orders, "equity": equity}
     next_state = {"cash": cash, "positions": positions, "orders": orders, "equity": equity, "fees": fees,
                   "fills": [*state.get("fills", ()), *fills]}
     if costs.edge:

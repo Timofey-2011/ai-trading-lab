@@ -1,13 +1,15 @@
 import { Activity, CirclePause, Play, SkipForward } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, number, priceNumber, timestamp, useApi, type Candle } from './api'
 import { AgentsPage } from './Agents'
 import { Chart } from './Chart'
-import { ResearchReport } from './ResearchReport'
+
+const ResearchReport = lazy(() => import('./ResearchReport').then(module => ({ default: module.ResearchReport })))
 
 type PatternVote = { id: string; name: string; direction: 'up' | 'down'; category: 'chart' | 'candle';
   age: number; weight: number; examples: number }
-type Vote = { up: number; down: number; vote: string; withheld?: string; specialists: { name: string; vote: string; note: string }[];
+type Vote = { up: number; down: number; vote: string; withheld?: string; taker_sell_share?: number | null;
+  specialists: { name: string; vote: string; note: string }[];
   patterns?: PatternVote[] }
 type Order = { pair: string; side: 'buy' | 'sell'; limit?: number; decision_at: number; reason: string }
 type Fill = Order & { at: number; amount: number; fee: number; price: number; result: number | null
@@ -17,7 +19,7 @@ type DayEvent = { cursor: number; at: number; votes: Record<string, Vote>; fills
   rl?: { action: RLAction | null; explored: boolean; reward_bps: number | null } }
 type EntryPolicy = 'entry_rebound' | 'entry_continuation' | 'entry_breakout'
 type ExitPolicy = 'adaptive' | 'ensemble' | 'ensemble_strict' | 'timer' | 'cautious' | 'frozen' | 'patterns_equal' | 'patterns_weighted'
-  | 'exit_timer_12' | 'exit_profit_or_cut' | 'rl' | 'rl_frozen' | EntryPolicy
+  | 'exit_timer_12' | 'exit_profit_or_cut' | 'rl' | 'rl_frozen' | 'rl_flow' | 'rl_flow_frozen' | EntryPolicy
 type Setup = { day: string; budget: number; interval: '5m' | '15m'; count: number; pairs: string[]; excluded: Record<string, string>; cached: string[]; source: string
   exit_policy?: ExitPolicy; rl_source_id?: number; rl_pass?: number; rl_previous_net?: number;
   spread_bps?: number; slippage_bps?: number }
@@ -46,7 +48,12 @@ const exitLabels: Record<ExitPolicy, string> = {
   exit_profit_or_cut: 'Ансамбль с фиксацией прибыли и ограничением убытка',
   rl: 'RL · обучение с подкреплением',
   rl_frozen: 'RL · проверка сохранённой политики',
+  rl_flow: 'RL · таймер 60 мин и поток продаж',
+  rl_flow_frozen: 'RL · проверка политики с потоком продаж',
 }
+const flowPolicies = ['rl_flow', 'rl_flow_frozen']
+const trainingPolicies = ['rl', 'rl_flow']
+const frozenPolicies = ['rl_frozen', 'rl_flow_frozen']
 const actionLabels: Record<RLAction, string> = {
   ensemble: 'Входы и выходы ансамбля',
   timer: 'Входы ансамбля, выход по таймеру',
@@ -66,7 +73,8 @@ export function AgentWorkspace() {
       <button className="button" aria-pressed={mode === 'single'} onClick={() => setMode('single')}>Одна пара</button>
       <button className="button" aria-pressed={mode === 'research'} onClick={() => setMode('research')}>Исследования</button>
     </div>
-    {mode === 'day' ? <DayTerminal /> : mode === 'single' ? <AgentsPage /> : <ResearchReport />}
+    {mode === 'day' ? <DayTerminal /> : mode === 'single' ? <AgentsPage /> :
+      <Suspense fallback={<p className="notice">Загрузка исследований…</p>}><ResearchReport /></Suspense>}
   </>
 }
 
@@ -84,7 +92,9 @@ function DayTerminal() {
   const [date, setDate] = useState(yesterday)
   const [interval, setInterval] = useState<Setup['interval']>('5m')
   const done = !!view && view.cursor === view.setup.count
-  const rlSources = saved.data?.filter(item => item.exit_policy === 'rl' && item.cursor === item.count
+  const withFlow = flowPolicies.includes(strategy)
+  const frozen = frozenPolicies.includes(strategy)
+  const rlSources = saved.data?.filter(item => item.exit_policy === (withFlow ? 'rl_flow' : 'rl') && item.cursor === item.count
     && item.day < date && item.interval === interval) ?? []
 
   async function load(url: string, init?: RequestInit) {
@@ -97,7 +107,7 @@ function DayTerminal() {
       setView(state)
       if (state.cursor === state.setup.count) {
         setPlaying(false)
-        if (state.setup.exit_policy === 'rl' && url.endsWith('/step')) saved.retry()
+        if (trainingPolicies.includes(state.setup.exit_policy ?? '') && url.endsWith('/step')) saved.retry()
       }
       return state
     } catch (error) {
@@ -173,23 +183,26 @@ function DayTerminal() {
   const fills = view?.state.fills ? [...view.state.fills].reverse() : view?.events.flatMap(event => [...event.fills].reverse()) ?? []
   const entryOnly = view?.setup.exit_policy?.startsWith('entry_')
   const portfolioExperiment = view?.setup.exit_policy?.startsWith('exit_')
-  const closed = entryOnly || portfolioExperiment ? fills.filter(fill => fill.side === 'sell') : []
+  const closed = entryOnly || portfolioExperiment || rl ? fills.filter(fill => fill.side === 'sell') : []
   const profitable = closed.filter(fill => (fill.result ?? 0) > 0).length
+  const tradePrecision = closed.length ? `${number.format(100 * profitable / closed.length)}% · ${profitable}/${closed.length}` :
+    'Пока нет закрытых сделок'
   return <div className="day-terminal">
     <section className="panel day-config">
       <div className="panel-heading"><div><h2>Запустить торговый день</h2><p>Исторические свечи Binance Spot · отдельный виртуальный бюджет</p></div></div>
       <form className="day-form" onSubmit={start}>
         <label className="agent-field">Дата · МСК<input name="day" type="date" value={date} onChange={event => setDate(event.target.value)} max={yesterday} required /></label>
         <label className="agent-field">Бюджет, виртуальные ₽<input name="budget" defaultValue="1000" inputMode="decimal" required /></label>
-        <label className="agent-field">Свечи<select name="interval" value={interval} onChange={event => setInterval(event.target.value as Setup['interval'])}><option value="5m">5 минут</option><option value="15m">15 минут</option></select></label>
+        <label className="agent-field">Свечи<select name="interval" value={interval} onChange={event => setInterval(event.target.value as Setup['interval'])}><option value="5m">5 минут</option><option value="15m" disabled={withFlow}>15 минут</option></select></label>
         <label className="agent-field">Спред, б.п.<input name="spread_bps" type="number" defaultValue="0" min="0" max="100" step="1" required /></label>
         <label className="agent-field">Проскальзывание на сторону, б.п.<input name="slippage_bps" type="number" defaultValue="0" min="0" max="100" step="1" required /></label>
         <label className="agent-field">Стратегия эксперимента<select name="exit_policy" value={strategy} onChange={event => setStrategy(event.target.value as ExitPolicy)}>
-          {Object.entries(exitLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+          {Object.entries(exitLabels).map(([key, label]) => <option value={key} key={key}
+            disabled={interval !== '5m' && flowPolicies.includes(key)}>{label}</option>)}
         </select></label>
-        {(strategy === 'rl' || strategy === 'rl_frozen') && <label className="agent-field">День обучения
-          <select key={`${strategy}:${date}:${interval}`} name="rl_source_id" required={strategy === 'rl_frozen'} defaultValue="">
-            <option value="" disabled={strategy === 'rl_frozen'}>{strategy === 'rl' ? 'Начать с нуля' :
+        {(trainingPolicies.includes(strategy) || frozen) && <label className="agent-field">День обучения
+          <select key={`${strategy}:${date}:${interval}`} name="rl_source_id" required={frozen} defaultValue="">
+            <option value="" disabled={frozen}>{!frozen ? 'Начать с нуля' :
               rlSources.length ? 'Выберите день обучения' : 'Нет подходящих завершённых дней'}</option>
             {rlSources.map(item => <option value={item.id} key={item.id}>{item.day} · №{item.id} · {item.pairs.join(', ')}</option>)}
           </select>
@@ -225,7 +238,7 @@ function DayTerminal() {
         <div className="panel-heading"><div><h2>{exitLabels[view.setup.exit_policy]}</h2>
           <p>Q-learning · {view.setup.rl_pass ? `повторное обучение, проход ${view.setup.rl_pass}` : 'награда по изменению капитала'}
             {view.setup.rl_source_id && ` · источник таблицы №${view.setup.rl_source_id}`}</p></div>
-          {done && view.setup.exit_policy === 'rl' && <button className="button" disabled={busy}
+          {done && trainingPolicies.includes(view.setup.exit_policy) && <button className="button" disabled={busy}
             onClick={() => void startExperiment(`/market-days/${view.id}/repeat`, {})}>Повторить обучение</button>}
         </div>
         <div className="day-stats">
@@ -235,6 +248,7 @@ function DayTerminal() {
             `${number.format(latest.rl.reward_bps)} б.п.`} />
           <Stat label="Обновления за день" value={number.format(rl.day_updates)} />
           <Stat label="Изученные состояния" value={number.format(rl.states)} />
+          <Stat label="Прибыльные сделки" value={tradePrecision} />
           {view.setup.rl_previous_net !== undefined &&
             <Stat label="Итог предыдущего прохода" value={money(view.setup.rl_previous_net)} />}
           {done && view.setup.rl_previous_net !== undefined &&
@@ -259,7 +273,7 @@ function DayTerminal() {
             ? 'Выход при прибыли после комиссий, при убытке от 0,5% после шести свечей или по таймеру на 12 свечей.'
             : 'Позиция закрывается через 12 свечей. Результат сделки учитывает обе комиссии.'}</p></div></div>
         <div className="day-stats">
-          <Stat label="Прибыльные сделки" value={closed.length ? `${number.format(100 * profitable / closed.length)}% · ${profitable}/${closed.length}` : 'Пока нет закрытых сделок'} />
+          <Stat label="Прибыльные сделки" value={tradePrecision} />
         </div>
       </section>}
       <div className="day-grid">
@@ -309,6 +323,10 @@ function DayTerminal() {
         </section>
       </div>
       {focusVotes && <section className="panel day-specialists"><div className="panel-heading"><div><h2>Сигналы по {view.pair}</h2><p>На последней закрытой свече</p></div></div>
+        {focusVotes.taker_sell_share !== undefined && <p className="day-data-note muted">
+          Доля продаж по инициативе продавцов за три свечи · {focusVotes.taker_sell_share === null ? '—' :
+            `${number.format(100 * focusVotes.taker_sell_share)}%`} · порог досрочного выхода 57,5%
+        </p>}
         <div className="day-stats">{focusVotes.specialists.map(item => <div className="day-stat" key={item.name}>
           <span>{item.name}</span><strong>{labels[item.vote]}</strong><small>{item.note}</small>
         </div>)}</div>

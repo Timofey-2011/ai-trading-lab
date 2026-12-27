@@ -1,7 +1,11 @@
+import gzip
+import json
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from lab.coordinator_replay import ARCHIVE_NAME
 from lab.main import create_app
 from lab.replay import simulate
 
@@ -118,3 +122,38 @@ def test_replay_rejects_bad_period_and_missing_history(replay_client):
         assert requests == []
         assert create(client, end=START + STEP).status_code == 422
         assert client.get("/api/replays").json() == []
+
+
+def test_coordinators_follow_visible_cursor_without_future_marks_or_fills(replay_client, tmp_path):
+    session, _ = replay_client
+    names = ("coordinator_75_25", "coordinator_60_40", "coordinator_hybrid", "coordinator_defensive",
+             "coordinator_filtered_90h", "coordinator_filtered_trend", "coordinator_adaptive_short",
+             "coordinator_range_filter", "coordinator_similar_trades", "coordinator_similar_trades_both",
+             "coordinator_similar_trades_context", "coordinator_similar_trades_context_trend", "coordinator_context_range_trend")
+    with gzip.open(tmp_path / ARCHIVE_NAME, "wt", encoding="utf-8") as handle:
+        json.dump({"version": 1, "start": START-60, "end": START+3*STEP, "budget": 100,
+                   "portfolios": {name: {
+                       "points": [[START-60, 100, 25], [START+2*STEP, 95, 25], [START+3*STEP, 114, 100]],
+                       "fills": [{"available_at": START+2*STEP, "time": START+STEP, "notional": 75, "fee": 0.1}],
+                   } for name in names}}, handle)
+    with session() as client:
+        payload = create(client).json()
+        assert payload["coordinator"]["status"] == "available"
+        assert len(payload["portfolios"]) == 5 + len(names)
+        route = f"/api/replays/{payload['experiment']['id']}/cursor"
+        assert portfolio(payload["portfolios"], "coordinator_75_25")["cash"] == 250
+        before = client.put(route, json={"cursor": 1, "revision": 0}).json()
+        current = client.put(route, json={"cursor": 2, "revision": 1}).json()
+        after = client.put(route, json={"cursor": 3, "revision": 2}).json()
+        for name in names:
+            initial = portfolio(before["portfolios"], name)
+            marked = portfolio(current["portfolios"], name)
+            later = portfolio(after["portfolios"], name)
+            assert initial["equity"] == 1000 and not initial["fills"]
+            assert marked["equity"] == 950 and marked["trade_count"] == 1
+            assert marked["fees"] == 1 and marked["max_drawdown_percent"] == pytest.approx(5)
+            assert later["equity"] == 1140 and later["history"][:2] == marked["history"]
+        exhausted = client.put(route, json={"cursor": 4, "revision": 3}).json()
+        assert exhausted["coordinator"]["status"] == "outside_archive"
+        restored = client.put(route, json={"cursor": 2, "revision": 4}).json()
+        assert restored["portfolios"] == current["portfolios"]

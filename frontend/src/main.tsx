@@ -1,5 +1,5 @@
-import { Activity, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Cpu, Database, FlaskConical, Layers3, Menu, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Activity, ArrowDown, ArrowRight, ArrowUp, Cpu, Database, FlaskConical, Layers3, Menu, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, number, priceNumber, timestamp, useApi, type Asset, type Catalog, type Event, type Quote, type Resources, type Series, type Settings, type Snapshot } from './api'
 import { Chart } from './Chart'
@@ -10,6 +10,8 @@ import { AgentWorkspace } from './DayTerminal'
 import { ReplayPage } from './Replay'
 import { agentList, pages } from './navigation'
 import './style.css'
+
+const PortfolioStrategyResearch = lazy(() => import('./PortfolioStrategyResearch').then(module => ({ default: module.PortfolioStrategyResearch })))
 
 const intervals: Record<string, string> = { '1m': '1 мин', '5m': '5 мин', '15m': '15 мин', '30m': '30 мин', '1h': '1 ч', '4h': '4 ч', '1d': '1 д' }
 const intervalSeconds: Record<string, number> = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 }
@@ -289,16 +291,14 @@ function App() {
           {page.id === 'patterns' && <Market annotated />}
           {page.id === 'training' && <ModelTraining />}
           {page.id === 'simulator' && <ReplayPage />}
+          {page.id === 'analytics' && <Suspense fallback={<p className="notice" role="status">Загрузка портфельных стратегий…</p>}>
+            <PortfolioStrategyResearch />
+          </Suspense>}
           {page.id === 'portfolio' && <><AgentWallet /><ReplayPage portfolioOnly /></>}
           {page.id === 'agents' && <AgentWorkspace />}
           {page.id === 'dashboard' && <ResourcePanel />}
           {page.id === 'logs' && <EventLog />}
           {page.id === 'settings' && <Preferences />}
-          {'phase' in page && <section className="panel empty planned">
-            <span className="planned-icon"><page.icon size={25} /></span>
-            <h2>Запланировано на фазу {page.phase}</h2>
-            <a className="button" href="#dashboard"><ArrowLeft size={15} /> К обзору</a>
-          </section>}
         </main>
       </div>
     </div>

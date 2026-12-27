@@ -71,6 +71,60 @@ def test_market_specialists_are_finite_and_causal():
     assert result["up"] + result["down"] <= 5
 
 
+def test_scored_ensemble_ranks_pairs_by_net_estimate_with_fixed_allocation():
+    pairs = ["BTCUSDT", "ETHUSDT"]
+    day = {"cursor": 0, "setup": {"warmup": 2, "count": 5, "interval": "5m", "horizon": 2,
+                                  "fee_bps": 10, "entry_allocation_pct": 20},
+           "candles": {pair: bars(START, 7) for pair in pairs},
+           "state": {"cash": 100_000, "fees": 0, "positions": {}, "orders": []}}
+    observed = {"BTCUSDT": {**vote(5, 0, .6), "entry_score_bps": -10},
+                "ETHUSDT": {**vote(1, 0, .3), "vote": "up", "entry_score_bps": 5}}
+    _, event = step_day(day, observed_votes=observed)
+    assert [(order["pair"], order["limit"]) for order in event["orders"]] == [
+        ("ETHUSDT", 20_000), ("BTCUSDT", 20_000),
+    ]
+
+
+def test_exit_only_rl_learns_from_supported_paths_and_freezes_early_decision():
+    from scripts.evaluate_ranked_exit_rl import Decision, MIN_SUPPORT, Trade, choose_exit, fit_exit_policy
+
+    early = Decision((2, True, False, True), 20, 25)
+    timer = Decision((1, False, False, True), -35, -50)
+    trade = Trade(10_000, (early, timer))
+    unsupported = fit_exit_policy([trade] * (MIN_SUPPORT - 1))
+    assert choose_exit(trade, unsupported) == (1, -50)
+    frozen = fit_exit_policy([trade] * MIN_SUPPORT)
+    changed_future = Trade(10_000, (early, Decision((1, True, True, False), 90, 100)))
+    assert choose_exit(trade, frozen) == choose_exit(changed_future, frozen) == (0, 25)
+
+
+def test_ensemble_precision_labels_use_next_open_without_leaking_into_signals(monkeypatch):
+    from scripts import evaluate_rl_ensemble_precision as precision
+
+    pair = "BTCUSDT"
+    pairs = [pair, "ETHUSDT"]
+    setup = {"pairs": pairs, "warmup": 3, "count": 16, "interval": "5m", "horizon": 12,
+             "exit_policy": "rl_flow"}
+    candles = [{**bar, "quote_volume": 100, "taker_buy_quote_volume": 60} for bar in bars(START, 19)]
+
+    def votes(observed, interval):
+        return {**vote(3, 0, observed[-1]["close"]), "specialists": [{"vote": "up"}]}
+
+    monkeypatch.setattr(precision, "PAIRS", pairs)
+    monkeypatch.setattr(precision, "load_day", lambda *_: (dict(setup), {key: candles for key in pairs}))
+    monkeypatch.setattr(precision, "market_votes", votes)
+
+    before = precision.snapshot(None, datetime.fromtimestamp(START, Moscow).date())
+    assert before.labels[0] == 1
+    assert before.candidates[-1][0] == 2
+    assert before.votes[3][pair]["vote"] == "skip"
+    candles[16] = {**candles[16], "open": 90}
+    after = precision.snapshot(None, datetime.fromtimestamp(START, Moscow).date())
+    assert after.labels[0] == 0
+    assert after.features[:2] == before.features[:2]
+    assert after.votes[0] == before.votes[0]
+
+
 def test_rl_meta_state_uses_only_the_estimates_of_eligible_entries():
     votes = {"BTCUSDT": vote(3, 0, .3), "ETHUSDT": vote(0, 3, .3)}
     legacy, actions = day_rl.observe(votes, {}, 10_000, 10_000, 0, 20, 3)
@@ -80,6 +134,9 @@ def test_rl_meta_state_uses_only_the_estimates_of_eligible_entries():
     assert day_rl.observe(votes, {}, 10_000, 10_000, 0, 20, 3) == (f"{legacy}:meta:-1", actions)
     votes["BTCUSDT"]["expected_net_bps"] = 12
     assert day_rl.observe(votes, {}, 10_000, 10_000, 0, 20, 3) == (f"{legacy}:meta:1", actions)
+    votes["BTCUSDT"]["expected_net_band"] = 0
+    votes["ETHUSDT"]["expected_net_band"] = 2
+    assert day_rl.observe(votes, {}, 10_000, 10_000, 0, 20, 3) == (f"{legacy}:meta_rank:0", actions)
 
 
 def test_rl_uses_next_closed_step_and_terminal_reward_without_future_prices(monkeypatch):
@@ -118,7 +175,30 @@ def test_rl_uses_next_closed_step_and_terminal_reward_without_future_prices(monk
     assert abs(sum(rewards) - 10_000 * (state["cash"] - setup["budget"]) / setup["budget"]) < 1e-8
 
 
-def test_rl_day_api_resumes_training_and_freezes_earlier_checkpoint(tmp_path, monkeypatch):
+def test_rl_flow_confirms_down_from_closed_bars_and_preserves_timer():
+    pair = "BTCUSDT"
+    data = [{**bar, "quote_volume": 100, "taker_buy_quote_volume": 50} for bar in bars(START, 17)]
+    setup = {"warmup": 3, "count": 14, "interval": "5m", "horizon": 12, "fee_bps": 10,
+             "budget": 100_000, "day": "2025-06-12", "exit_policy": "rl_flow_frozen"}
+    day = {"cursor": 0, "setup": setup, "candles": {pair: data},
+           "state": {"cash": 99_000, "positions": {pair: {"units": "1000", "cost": 1000, "expires": 10}},
+                     "orders": [], "fees": 0}}
+    observed = {pair: vote(0, 3, .3)}
+    state, event = step_day(day, observed_votes=observed)
+    assert event["votes"][pair]["taker_sell_share"] == .5
+    assert not event["orders"]
+    strong = [{**bar, "taker_buy_quote_volume": 42.5} for bar in data]
+    future = {**day, "candles": {pair: data[:4] + strong[4:]}}
+    assert step_day(future, observed_votes=observed) == (state, event)
+    _, confirmed = step_day({**day, "candles": {pair: strong}}, observed_votes=observed)
+    assert confirmed["votes"][pair]["taker_sell_share"] == .575
+    assert confirmed["orders"][0]["reason"] == "Сигнал вниз подтверждён потоком продаж"
+    _, expired = step_day({**day, "cursor": 10}, observed_votes=observed)
+    assert expired["orders"][0]["reason"] == "Истёк горизонт позиции"
+
+
+@pytest.mark.parametrize("policy,frozen_policy", [("rl", "rl_frozen"), ("rl_flow", "rl_flow_frozen")])
+def test_rl_day_api_resumes_training_and_freezes_earlier_checkpoint(tmp_path, monkeypatch, policy, frozen_policy):
     def snapshot(_, config):
         count = 6
         setup = {
@@ -127,7 +207,9 @@ def test_rl_day_api_resumes_training_and_freezes_earlier_checkpoint(tmp_path, mo
             "pairs": config.pairs, "count": count, "warmup": 2, "fee_bps": 10, "horizon": 6,
             "exit_policy": config.exit_policy,
         }
-        return setup, {pair: bars(START, count + setup["warmup"]) for pair in config.pairs}
+        candles = [{**bar, "quote_volume": 100, "taker_buy_quote_volume": 50}
+                   for bar in bars(START, count + setup["warmup"])]
+        return setup, {pair: candles for pair in config.pairs}
 
     monkeypatch.setattr("lab.main.load_day", snapshot)
     monkeypatch.setattr("lab.market_day.market_votes", lambda *_: vote(3, 0, .3))
@@ -141,13 +223,13 @@ def test_rl_day_api_resumes_training_and_freezes_earlier_checkpoint(tmp_path, mo
         return result
 
     body = {"day": "2025-06-12", "budget": 100_000, "pairs": ["BTCUSDT", "ETHUSDT"],
-            "exit_policy": "rl", "request_id": str(uuid4())}
+            "exit_policy": policy, "request_id": str(uuid4())}
     with session() as client:
         train = client.post("/api/market-days", json=body).json()
         train = move(client, train, 0).json()
         assert train["state"]["rl_stats"]["day_updates"] == 0
         assert "rl" not in train["state"]
-        frozen = {**body, "day": "2025-06-14", "exit_policy": "rl_frozen", "request_id": str(uuid4())}
+        frozen = {**body, "day": "2025-06-14", "exit_policy": frozen_policy, "request_id": str(uuid4())}
         assert client.post("/api/market-days", json=frozen).status_code == 422
         frozen["rl_source_id"] = train["id"]
         assert client.post("/api/market-days", json=frozen).status_code == 422
@@ -163,6 +245,8 @@ def test_rl_day_api_resumes_training_and_freezes_earlier_checkpoint(tmp_path, mo
         assert client.post("/api/market-days", json={**frozen, "day": body["day"]}).status_code == 422
         assert client.post("/api/market-days", json={**frozen, "interval": "15m"}).status_code == 422
         assert client.post("/api/market-days", json={**frozen, "pairs": ["BTCUSDT", "SOLUSDT"]}).status_code == 422
+        other_policy = "rl_flow_frozen" if policy == "rl" else "rl_frozen"
+        assert client.post("/api/market-days", json={**frozen, "exit_policy": other_policy}).status_code == 422
         result = client.post("/api/market-days", json=frozen)
         assert result.status_code == 201, result.text
         view = result.json()
@@ -171,7 +255,7 @@ def test_rl_day_api_resumes_training_and_freezes_earlier_checkpoint(tmp_path, mo
             assert not view["events"][0]["rl"]["explored"]
         assert view["state"]["rl_stats"] == {**stats, "day_updates": 0}
         continued = client.post("/api/market-days", json={
-            **frozen, "exit_policy": "rl", "request_id": str(uuid4()),
+            **frozen, "exit_policy": policy, "request_id": str(uuid4()),
         }).json()
         continued = move(client, continued, 0).json()
         continued = move(client, continued, 1).json()

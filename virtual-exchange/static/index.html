@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru"><head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0e11" /><title>Paper Exchange — виртуальный торговый терминал</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head><body>
+<div class="app-shell">
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Paper Exchange"><span class="brand-mark">P</span><span>PAPER<span class="brand-light">EXCHANGE</span></span></a>
+    <nav class="main-nav"><a class="selected" href="#trade">Торговля</a><a href="#markets">Рынки</a><a href="#strategy">Стратегия</a><a href="#agents">API агентов</a></nav>
+    <div class="top-actions"><span class="sandbox-pill"><i></i> PAPER TRADING</span><button class="icon-btn" id="reset-account" title="Сбросить виртуальный счёт" aria-label="Сбросить виртуальный счёт">↻</button><button class="avatar">P</button></div>
+  </header>
+  <div class="sandbox-notice"><span class="notice-icon">◈</span><span><b>Виртуальная среда</b> · Сделки не отправляются на биржу. Рыночные котировки публичные; баланс и исполнения учебные.</span><a href="#agents">Подключить агента <span>→</span></a></div>
+  <main id="trade">
+    <section class="market-strip panel" id="market-summary">
+      <div class="pair-heading"><div class="coin-stack"><span class="coin coin-btc">₿</span><span class="coin coin-usdt">₮</span></div><div><div class="pair-title"><strong id="symbol-title">BTC/USDT</strong><span class="spot-tag">SPOT</span><button class="caret">⌄</button></div><div class="subtle">Bitcoin <span class="dot-sep">·</span> USDT</div></div></div>
+      <div class="ticker-price"><strong id="last-price">—</strong><span id="ticker-change" class="positive">—</span></div>
+      <div class="ticker-stat"><small>24ч макс.</small><b id="day-high">—</b></div><div class="ticker-stat"><small>24ч мин.</small><b id="day-low">—</b></div><div class="ticker-stat"><small>24ч объём (BTC)</small><b id="day-volume">—</b></div><div class="ticker-stat ticker-source"><small>Источник</small><b id="source-label">Подключение…</b></div>
+    </section>
+    <section class="trade-layout">
+      <aside class="panel market-list" id="markets">
+        <div class="panel-top"><div class="panel-title"><span class="live-dot"></span> Спотовый рынок</div><button class="quiet-icon" title="Избранное">☆</button></div>
+        <label class="search"><span>⌕</span><input id="market-search" type="search" placeholder="Поиск рынка" autocomplete="off" /></label>
+        <div class="market-cats"><button class="active">USDT</button><button>BTC</button><button>Избранное</button></div>
+        <div class="market-head"><span>Пара</span><span>Цена / 24ч</span></div><div class="market-rows" id="market-rows"></div>
+        <div class="sidebar-note">Данные получены из публичного источника</div>
+      </aside>
+      <section class="center-column">
+        <div class="panel chart-panel">
+          <div class="chart-toolbar"><div class="chart-tabs"><button class="active">График</button><button>Информация</button><button>Данные по рынку</button></div><div class="chart-tools"><select id="interval"><option value="1m">1м</option><option value="5m">5м</option><option value="15m" selected>15м</option><option value="1h">1ч</option><option value="4h">4ч</option><option value="1d">1д</option></select><button title="Индикаторы">ƒx</button><button title="Развернуть" id="fullscreen">⛶</button></div></div>
+          <div class="chart-subhead"><span id="chart-caption">BTC/USDT · 15 мин · UTC</span><span>Откр. <b id="c-open">—</b></span><span>Макс. <b id="c-high">—</b></span><span>Мин. <b id="c-low">—</b></span><span>Закр. <b id="c-close">—</b></span></div>
+          <div class="chart-wrap"><canvas id="price-chart" aria-label="График цены"></canvas><div class="chart-loading" id="chart-loading">Загрузка графика…</div></div>
+          <div class="chart-footer"><span>◷ UTC</span><span id="chart-updated">Свечи закрытия</span><span class="push-right">TradingView-style chart · Paper Exchange</span></div>
+        </div>
+        <div class="panel lower-panel"><div class="lower-tabs"><button class="active" data-tab="orders">Открытые ордера <span id="open-count" class="count">0</span></button><button data-tab="positions">Мои активы <span id="asset-count" class="count">0</span></button><button data-tab="history">История ордеров</button></div>
+          <div class="table-scroll"><table><thead id="table-head"></thead><tbody id="table-body"></tbody></table><div class="empty-table" id="empty-table">Открытых ордеров пока нет</div></div></div>
+      </section>
+      <aside class="panel order-panel">
+        <div class="order-panel-head"><div class="panel-title">Книга ордеров</div><span class="book-live" id="book-source"><i></i> PUBLIC DATA</span></div>
+        <div class="book-labels"><span>Цена (USDT)</span><span>Количество (<span id="book-quantity-unit">BTC</span>)</span><span>Сумма</span></div>
+        <div id="asks" class="book-side asks"></div><div class="book-mid"><strong id="book-price">—</strong><span id="book-spread">Спред —</span></div><div id="bids" class="book-side bids"></div>
+        <div class="book-footer"><span>Глубина</span><select><option>0.01</option><option>0.1</option><option>1</option></select><span class="book-depth"><i></i></span></div>
+        <div class="order-divider"></div><div class="order-form-head"><div class="side-switch"><button class="buy active" data-side="BUY">Купить</button><button class="sell" data-side="SELL">Продать</button></div></div>
+        <div class="order-type"><button class="active" data-type="MARKET">Рынок</button><button data-type="LIMIT">Лимит</button><span class="help" title="Лимитная заявка ожидает достижения цены">?</span></div>
+        <div class="form-row" id="limit-row" hidden><label for="limit-price">Цена</label><input id="limit-price" type="number" min="0" step="any" placeholder="Цена USDT" /><span>USDT</span></div>
+        <div class="form-row"><label for="quantity">Количество</label><input id="quantity" type="number" min="0" step="any" placeholder="0.000000" /><span id="base-unit">BTC</span></div>
+        <div class="range-wrap"><input type="range" min="0" max="100" value="0" step="25" id="amount-range" aria-label="Доля доступного баланса"/><div class="range-labels"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div></div>
+        <div class="form-summary"><span>Доступно</span><b id="available-balance">— USDT</b></div><div class="form-summary"><span>Примерная сумма</span><b id="estimate">— USDT</b></div><div class="form-summary"><span>Комиссия</span><b>0,10%</b></div>
+        <button class="submit-order buy-submit" id="submit-order">Купить BTC</button><div id="order-message" class="order-message" role="status"></div>
+      </aside>
+    </section>
+    <section class="account-strip panel"><div class="account-title"><span class="virtual-wallet">◫</span><div><b>Виртуальный счёт</b><small>Без реальных средств</small></div></div><div class="account-metric"><small>Оценка счёта</small><b id="equity">— USDT</b></div><div class="account-metric"><small>Свободный USDT</small><b id="free-usdt">—</b></div><div class="account-metric"><small>В открытых позициях</small><b id="position-value">—</b></div><div class="account-metric pnl"><small>Нереализованный P&amp;L</small><b id="pnl">—</b></div><button class="deposit-btn" id="reset-account-bottom">Сбросить симуляцию</button></section>
+    <section class="agent-card panel" id="strategy">
+      <div class="agent-copy">
+        <div class="agent-eyebrow">Основная стратегия</div>
+        <h2 id="strategy-name">Координатор 75/25</h2>
+        <p>Исторический фьючерсный портфель BTC, ETH и SOL. Сделки воспроизводятся в AI Trading Lab.</p>
+        <p><a href="http://127.0.0.1:8767/#simulator">Открыть симулятор ↗</a></p>
+      </div>
+      <div class="agent-code">
+        <div class="code-top"><label for="strategy-period">Результат при повышенных издержках</label>
+          <select id="strategy-period" disabled><option value="all">Весь период</option></select></div>
+        <p id="strategy-result" role="status">Загрузка отчёта…</p>
+      </div>
+    </section>
+    <section class="agent-card panel" id="agents"><div class="agent-copy"><div class="agent-eyebrow"><span class="agent-pulse"></span> LOCAL AGENT API</div><h2>Подключите своего ИИ-агента</h2><p>Читайте котировки и свечи, отправляйте виртуальные ордера, проверяйте баланс и историю через локальный REST API.</p><div class="agent-chips"><span>127.0.0.1</span><span>REST · JSON</span><span>Идемпотентность ордеров</span><span>SQLite журнал</span></div></div><div class="agent-code"><div class="code-top"><span>Пример запроса</span><button id="copy-example">Скопировать</button></div><pre><code>POST /api/v1/orders
+Content-Type: application/json
+
+{
+  "agent_id": "my-agent",
+  "symbol": "BTCUSDT",
+  "side": "BUY",
+  "type": "MARKET",
+  "quantity": 0.001
+}</code></pre><a href="/api/docs" target="_blank" rel="noreferrer">Открыть документацию API ↗</a></div></section>
+  </main>
+  <footer><span>Paper Exchange</span><span>Режим симуляции · Реальные ордера отключены</span><span id="server-time">UTC</span></footer>
+</div><script src="/static/app.js"></script>
+</body></html>
