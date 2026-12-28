@@ -15,8 +15,8 @@ type Allocation = {
   synthetic_bear?: { median_pct: number; worst_pct: number; negative_years: number }
 }
 export type CoordinatorReport = {
-  primary_allocation: { mode: 'coordinator_context_range_trend' | 'coordinator_similar_trades_context_trend' | 'coordinator_similar_trades_context' | 'coordinator_similar_trades_both' | 'coordinator_similar_trades' | 'coordinator_range_filter' | 'coordinator_adaptive_short' | 'coordinator_filtered_trend';
-    comparison: 'coordinator_similar_trades_context_trend' | 'coordinator_similar_trades_context' | 'coordinator_similar_trades_both' | 'coordinator_similar_trades' | 'coordinator_range_filter' | 'coordinator_adaptive_short' | 'coordinator_filtered_trend' | 'coordinator_filtered_90h'; selected_share: number; label?: string;
+  primary_allocation: { mode: 'coordinator_auxiliary_breakout' | 'coordinator_context_range_trend' | 'coordinator_similar_trades_context_trend' | 'coordinator_similar_trades_context' | 'coordinator_similar_trades_both' | 'coordinator_similar_trades' | 'coordinator_range_filter' | 'coordinator_adaptive_short' | 'coordinator_filtered_trend';
+    comparison: 'coordinator_context_range_trend' | 'coordinator_similar_trades_context_trend' | 'coordinator_similar_trades_context' | 'coordinator_similar_trades_both' | 'coordinator_similar_trades' | 'coordinator_range_filter' | 'coordinator_adaptive_short' | 'coordinator_filtered_trend' | 'coordinator_filtered_90h'; selected_share: number; label?: string;
     reserve_share: number; reserve_after_negative_months: number; pairs: string[] }
   coordinator_filtered_trend: Allocation
   coordinator_adaptive_short: Allocation
@@ -25,6 +25,7 @@ export type CoordinatorReport = {
   coordinator_similar_trades_context: Allocation
   coordinator_similar_trades_context_trend: Allocation
   coordinator_context_range_trend: Allocation
+  coordinator_auxiliary_breakout: Allocation
   coordinator_range_filter: Allocation
   coordinator_filtered_90h: Allocation
   coordinator_defensive: Allocation
@@ -38,7 +39,7 @@ export function CoordinatorResults({ report }: { report: CoordinatorReport }) {
   const { primary_allocation: settings } = report
   const primary = report[settings.mode]
   const control = report[settings.comparison]
-  const comparisonLabel = settings.comparison === 'coordinator_similar_trades_context_trend' ? 'Прежний контекстный тренд' : settings.comparison === 'coordinator_similar_trades' ? 'Аналоги тренда' : settings.comparison === 'coordinator_range_filter' ? 'С фильтром боковика' : settings.comparison === 'coordinator_adaptive_short' ? 'Прежний 72/144' : 'Режим сравнения'
+  const comparisonLabel = settings.comparison === 'coordinator_context_range_trend' ? 'Прежний основной режим' : settings.comparison === 'coordinator_similar_trades_context_trend' ? 'Прежний контекстный тренд' : settings.comparison === 'coordinator_similar_trades' ? 'Аналоги тренда' : settings.comparison === 'coordinator_range_filter' ? 'С фильтром боковика' : settings.comparison === 'coordinator_adaptive_short' ? 'Прежний 72/144' : 'Режим сравнения'
   const [selectedYear, setSelectedYear] = useState('')
   const years = Object.keys(primary.years)
   const visibleYear = years.includes(selectedYear) ? selectedYear : (years.at(-1) ?? '')
@@ -55,6 +56,7 @@ export function CoordinatorResults({ report }: { report: CoordinatorReport }) {
       {settings.mode === 'coordinator_similar_trades' && ' Оценка завершённых аналогов используется для трендового агента.'}
       {settings.mode === 'coordinator_similar_trades_both' && ' Оценка 20 завершённых аналогов применяется к обоим агентам с отдельной проверкой доверия к прогнозам.'}
       {settings.mode === 'coordinator_context_range_trend' && ' Трендовые виртуальные входы проходят совместную проверку контекстным и диапазонным прогнозами.'}
+      {settings.mode === 'coordinator_auxiliary_breakout' && ' Пробойные виртуальные сигналы дополнительно оцениваются вспомогательной моделью движения отдельных монет.'}
     </p>
     <div className="table-scroll"><table>
       <caption>Исторические результаты при повышенных издержках</caption>

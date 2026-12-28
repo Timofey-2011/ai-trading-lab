@@ -39,13 +39,14 @@ const strategies: Record<string, { name: string; color: string; description: str
     description: 'Виртуальный режим оценивает новые трендовые и пробойные входы по завершённым аналогам с индивидуальной проверкой качества прогнозов.' },
   coordinator_similar_trades_context: { name: 'Контекстные аналоги обоих агентов', color: '#7edbc5', description: 'Виртуальная оценка завершённых аналогов с учётом контекста рынка.' },
   coordinator_similar_trades_context_trend: { name: 'Контекстные аналоги трендового агента', color: '#91b5ff', description: 'Контекстный прогноз для трендового агента в виртуальной лаборатории.' },
-  coordinator_context_range_trend: { name: 'Контекст и диапазон для трендового агента · основной', color: '#c4b5fd', description: 'Совместная оценка трендовых виртуальных входов контекстным и диапазонным прогнозами.' },
+  coordinator_auxiliary_breakout: { name: 'Вспомогательный прогноз пробоя · основной', color: '#c4b5fd', description: 'Кандидат B: дополнительная оценка пробойных виртуальных сигналов.' },
+  coordinator_context_range_trend: { name: 'Контекст и диапазон для трендового агента', color: '#b6a2df', description: 'Совместная оценка трендовых виртуальных входов контекстным и диапазонным прогнозами.' },
   coordinator_range_filter: { name: 'Координатор 72/144 часа · фильтр боковика', color: '#a2e8b4',
     description: 'Прогноз боковика может пропустить новый вход в противоположную сторону.' },
 }
 
-const primaryId = 'coordinator_context_range_trend'
-const coordinatorIds = [primaryId, 'coordinator_similar_trades_context_trend', 'coordinator_similar_trades_context', 'coordinator_similar_trades_both', 'coordinator_similar_trades', 'coordinator_adaptive_short', 'coordinator_range_filter', 'coordinator_filtered_trend', 'coordinator_filtered_90h', 'coordinator_75_25', 'coordinator_60_40',
+const primaryId = 'coordinator_auxiliary_breakout'
+const coordinatorIds = [primaryId, 'coordinator_context_range_trend', 'coordinator_similar_trades_context_trend', 'coordinator_similar_trades_context', 'coordinator_similar_trades_both', 'coordinator_similar_trades', 'coordinator_adaptive_short', 'coordinator_range_filter', 'coordinator_filtered_trend', 'coordinator_filtered_90h', 'coordinator_75_25', 'coordinator_60_40',
   'coordinator_hybrid', 'coordinator_defensive']
 const rubles = (value: number) => `${number.format(value)} ₽`
 const utc = (value: number) => timestamp.format(value * 1000)

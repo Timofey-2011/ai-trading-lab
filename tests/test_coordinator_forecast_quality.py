@@ -1,4 +1,6 @@
 import numpy as np
+from types import SimpleNamespace
+from scripts.audit_coordinator_regime_classifier import observations as regime_observations
 from scripts.evaluate_virtual_regime_detection import block_statistics, statistics
 from scripts.evaluate_virtual_sequence_forecasts import forecasts as sequence_forecasts
 from scripts.evaluate_virtual_latent_state import combined_forecasts
@@ -39,6 +41,17 @@ from scripts.evaluate_coordinator_specialist_analogues import make_models
 from scripts import evaluate_coordinator_specialist_analogues as specialist_analogues
 from scripts.evaluate_coordinator_similar_trades import train_neighbors
 from scripts.audit_coordinator_joint_calibration import errors, paired_intervals, recalibrate, transition_phases
+
+
+def test_regime_classifier_observations_exclude_the_current_and_future_candles():
+    rng = np.random.default_rng(42)
+    closes = np.exp(np.cumsum(rng.normal(0, .002, (1000, 3)), axis=0))
+    market = SimpleNamespace(times=np.arange(1000) * 3600)
+    first = regime_observations([((market, closes), None, "2031-01", 800, 801)])
+    changed = closes.copy()
+    changed[800:] *= 10
+    second = regime_observations([((market, changed), None, "2031-01", 800, 801)])
+    assert first == second
 
 
 def test_virtual_regime_statistics_use_only_the_two_completed_windows():

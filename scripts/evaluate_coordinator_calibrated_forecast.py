@@ -98,9 +98,16 @@ def recent_completed_forecasts(audit, leg, now, limit=60):
     return sorted(completed, key=lambda row: row["exit_utc"])[-limit:]
 
 
+def causal_probability_offset(recent):
+    if len(recent) < 30:
+        return 0.0
+    return sum(float(row["win"])-row.get("raw_probability", row["probability"])
+               for row in recent)/(len(recent)+30)
+
+
 class Comparison:
     def __init__(self, initial=None, extra_features=None, reliability_gate=False, initial_audit=None,
-                 pooled=False, half_life_days=None, trainer=train):
+                 pooled=False, half_life_days=None, trainer=train, calibrate_probability=False):
         self.initial = {leg: list((initial or {}).get(leg, [])) for leg in ("trend", "breakout")}
         self.history = {leg: list(rows) for leg, rows in self.initial.items()}
         self.previous_time = None
@@ -111,6 +118,7 @@ class Comparison:
         self.pooled = pooled
         self.half_life_days = half_life_days
         self.trainer = trainer
+        self.calibrate_probability = calibrate_probability
 
     def replays(self, data, trend, breakout, first, last, *, selected=RULES, capture_plans=None):
         market = data[0]
@@ -144,11 +152,20 @@ class Comparison:
             predictions, trained, base_rate = self.trainer(history, now, examples[valid],
                                                            pooled=self.pooled, half_life_days=self.half_life_days)
             reliable = True
+            recent = recent_completed_forecasts(self.audit, leg, now)
+            raw_probabilities = predictions.get("probability", (None, None))[1]
+            if self.calibrate_probability and predictions:
+                offset = causal_probability_offset(recent)
+                past, future = predictions["probability"]
+                predictions["probability"] = (np.clip(past+offset, .01, .99), np.clip(future+offset, .01, .99))
             if self.reliability_gate:
-                recent = recent_completed_forecasts(self.audit, leg, now)
                 reliable = len(recent) >= 30 and sum((row["probability"]-row["win"])**2 for row in recent) < (
                     sum((row["baseline_probability"]-row["win"])**2 for row in recent))
             if predictions and not valid.all():
+                if self.calibrate_probability:
+                    expanded_raw = np.full(len(valid), np.nan)
+                    expanded_raw[valid] = raw_probabilities
+                    raw_probabilities = expanded_raw
                 for label, (past, values) in predictions.items():
                     expanded = np.full(len(valid), np.inf)
                     expanded[valid] = values
@@ -171,6 +188,8 @@ class Comparison:
                                        "exit_utc": int(trade["exit_utc"]), "filter_enabled": reliable,
                                        "probability": probability, "baseline_probability": base_rate,
                                        "win": bool(outcome > 0), "net_return_pct": outcome}
+                    if self.calibrate_probability:
+                        audit["raw_probability"] = float(raw_probabilities[idx])
                     if "baseline_return" in predictions:
                         audit.update(expected_return_pct=float(predictions["return"][1][idx]),
                                      baseline_expected_return_pct=float(predictions["baseline_return"][1][idx]))

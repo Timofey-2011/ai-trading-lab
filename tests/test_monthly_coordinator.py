@@ -1,6 +1,53 @@
 import pytest
 
 from scripts.evaluate_monthly_coordinator import Allocator, EXPERTS, walk_forward, weight_month
+from scripts import observe_coordinator_forward as forward
+
+
+def test_forward_snapshot_does_not_duplicate_or_revise_previous_observations(tmp_path, monkeypatch):
+    journal = tmp_path / "forward.jsonl"
+    start = forward.STOP - 3 * forward.HOUR
+    points = [[start, 1000., 800.], [start + forward.HOUR, 1010., 800.]]
+
+    def snapshot(cutoff):
+        return {"end": cutoff, "source": "virtual-test",
+                "portfolios": {forward.JOINT_TREND_MODE: {"points": [p for p in points if p[0] <= cutoff]}}}
+
+    monkeypatch.setattr(forward, "build", snapshot)
+    recorded_at = [start + 90]
+    monkeypatch.setattr(forward, "server_time", lambda: recorded_at[0])
+    assert forward.capture(start + 90, journal)["baseline"]
+    assert forward.capture(start + 120, journal) is None
+    recorded_at[0] = start + forward.HOUR + 90
+    second = forward.capture(start + forward.HOUR + 90, journal)
+    assert second["forward_return_pct"] == pytest.approx(1.)
+    assert second["previous_unchanged"]
+    assert second["verified_prior_observations"] == 1
+    points[0][2] = 700.
+    points.append([start + 2 * forward.HOUR, 1020., 800.])
+    recorded_at[0] = start + 2 * forward.HOUR + 90
+    with pytest.raises(ValueError, match="revised"):
+        forward.capture(start + 2 * forward.HOUR + 90, journal)
+    assert len(forward.read_journal(journal)) == 2
+
+
+def test_forward_status_excludes_missing_and_late_hours_from_timely_coverage():
+    start = forward.STOP - 4 * forward.HOUR
+    observations = [
+        {'cutoff_utc': start, 'recorded_at_utc': start + 120, 'equity_cents': 1000.},
+        {'cutoff_utc': start + forward.HOUR, 'recorded_at_utc': start + forward.HOUR + 120,
+         'equity_cents': 990.},
+        {'cutoff_utc': start + 3 * forward.HOUR, 'recorded_at_utc': start + 3 * forward.HOUR + 601,
+         'equity_cents': 980.},
+    ]
+    status = forward.journal_status(observations, start + 4 * forward.HOUR)
+    assert status['elapsed_hours'] == 3
+    assert status['missing_hours'] == 1
+    assert status['timely_hours'] == 1
+    assert status['late_hours'] == 1
+    assert status['timely_coverage_pct'] == pytest.approx(100 / 3)
+    assert status['unobserved_closed_hours_since_last'] == 1
+    assert status['snapshot_return_pct'] == pytest.approx(-2.)
 
 
 def month(label, returns):

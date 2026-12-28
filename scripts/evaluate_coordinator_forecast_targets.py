@@ -29,7 +29,8 @@ TARGETS = ("net", "exit_direction", *(f"direction_{hours}h" for hours in HORIZON
 MIN_TRAIN = 100
 
 
-def collect_entries(rows, data, trend, breakout, first, last):
+def collect_entries(rows, data, trend, breakout, first, last, *, horizons=None):
+    horizons = HORIZONS if horizons is None else horizons
     market = data[0]
     results = []
     for role, plan, other in (("trend", trend, breakout), ("breakout", breakout, trend)):
@@ -48,7 +49,7 @@ def collect_entries(rows, data, trend, breakout, first, last):
             labels = {"net": (closed, deal["net_cents"] > 0),
                       "exit_direction": (closed, deal["price_pnl_cents"] > 0)}
             raw_labels = {}
-            for hours in HORIZONS:
+            for hours in horizons:
                 later = at + hours
                 if later < len(market.times) and market.times[later] == entered + hours*3600:
                     movement = deal["direction"]*(market.opens[later, pair]-deal["entry_reference"])

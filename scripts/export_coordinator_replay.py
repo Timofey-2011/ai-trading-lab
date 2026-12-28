@@ -138,18 +138,20 @@ def build(through=None):
     from scripts.evaluate_coordinator_calibrated_forecast import Comparison as ForecastComparison
     from scripts.evaluate_coordinator_context_range_combination import intersect_plans
     from scripts.evaluate_coordinator_similar_trades import train_neighbors
+    from scripts.evaluate_coordinator_auxiliary import AuxiliaryComparison
     from scripts.publish_primary_coordinator import (
         BOTH_NEIGHBORS_MODE, BOTH_NEIGHBORS_FILTER, NEIGHBORS_MODE, NEIGHBORS_FILTER, CONTEXT_MODE, CONTEXT_TREND_MODE,
-        RANGE_FILTER_MODE, RANGE_FILTER_RULE, JOINT_TREND_MODE, REPORT as PUBLISHED_REPORT,
+        RANGE_FILTER_MODE, RANGE_FILTER_RULE, JOINT_TREND_MODE, AUXILIARY_MODE, REPORT as PUBLISHED_REPORT,
     )
     published = json.loads(PUBLISHED_REPORT.read_text(encoding="utf-8"))
-    for mode in (ADAPTIVE_SHORT_PORTFOLIO, RANGE_FILTER_MODE, NEIGHBORS_MODE, BOTH_NEIGHBORS_MODE, CONTEXT_MODE, CONTEXT_TREND_MODE, JOINT_TREND_MODE):
+    for mode in (ADAPTIVE_SHORT_PORTFOLIO, RANGE_FILTER_MODE, NEIGHBORS_MODE, BOTH_NEIGHBORS_MODE, CONTEXT_MODE, CONTEXT_TREND_MODE, JOINT_TREND_MODE, AUXILIARY_MODE):
         references[mode] = {row["month"]: row["return_pct"] for row in published[mode]["monthly"]}
     range_filter = Comparison()
     neighbor_model = ForecastComparison(pooled=True, reliability_gate=True, trainer=partial(train_neighbors, neighbors=20))
     context_model = ForecastComparison(pooled=True, reliability_gate=True, trainer=partial(train_neighbors, neighbors=20, context=True))
+    auxiliary_model = AuxiliaryComparison()
     portfolios = {**PORTFOLIOS, RANGE_FILTER_MODE: PRIMARY_MODE, NEIGHBORS_MODE: PRIMARY_MODE, BOTH_NEIGHBORS_MODE: PRIMARY_MODE,
-                  CONTEXT_MODE: PRIMARY_MODE, CONTEXT_TREND_MODE: PRIMARY_MODE, JOINT_TREND_MODE: PRIMARY_MODE}
+                  CONTEXT_MODE: PRIMARY_MODE, CONTEXT_TREND_MODE: PRIMARY_MODE, JOINT_TREND_MODE: PRIMARY_MODE, AUXILIARY_MODE: PRIMARY_MODE}
     decisions = {key: {row["month"]: row for row in report[key]["monthly"]} for key in portfolios.values()}
     rule = Rule(**json.loads(ORIGINAL.read_text(encoding="utf-8"))["winner"]["rule"])
     windows = ((*window, True) for window in hourly_windows(replay_archives()))
@@ -210,6 +212,7 @@ def build(through=None):
         joint_trend = intersect_plans(context_plans[NEIGHBORS_FILTER][0], range_plans[RANGE_FILTER_RULE][0])
         variant_legs[JOINT_TREND_MODE] = (settle_filtered(market, joint_trend, first, last, fill_details=True),
                                          context_legs[NEIGHBORS_FILTER][1])
+        variant_legs[AUXILIARY_MODE] = auxiliary_model.compare(data, joint_trend, context_plans[NEIGHBORS_FILTER][1], first, last)
         times = market.times[first:last+int(settled)] + HOUR
         for identifier, label in portfolios.items():
             decision = decisions[label][month]

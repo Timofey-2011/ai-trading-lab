@@ -24,7 +24,8 @@ BOTH_NEIGHBORS_FILTER = "both_probability_10pct"
 CONTEXT_MODE = "coordinator_similar_trades_context"
 CONTEXT_TREND_MODE = "coordinator_similar_trades_context_trend"
 JOINT_TREND_MODE = "coordinator_context_range_trend"
-COMPARISON = CONTEXT_TREND_MODE
+AUXILIARY_MODE = "coordinator_auxiliary_breakout"
+COMPARISON = JOINT_TREND_MODE
 
 
 def combine_months(rows, allocations):
@@ -48,6 +49,7 @@ def main():
     from scripts.evaluate_coordinator_range_combination import REPORT as RANGE_REPORT, Comparison
     from scripts.evaluate_coordinator_calibrated_forecast import Comparison as ForecastComparison
     from scripts.evaluate_coordinator_context_range_combination import replays as joint_replays
+    from scripts.evaluate_coordinator_auxiliary import AuxiliaryComparison, replays as auxiliary_replays
     from scripts.evaluate_coordinator_similar_trades import train_neighbors
     from scripts.evaluate_coordinator_regime_defense import evaluate
     from scripts.evaluate_defensive_90h_drawdown import FILTERED_90H, RETURN_REPORT
@@ -111,13 +113,24 @@ def main():
         expected = json.loads(joint_report.read_bytes())["history"]["joint_trend"]["full"]["compounded_pct"]
         if not isclose(joint_trend["full"]["compounded_pct"], expected, abs_tol=1e-9):
             raise ValueError("Joint trend report differs from the publication replay")
-    settings = {**allocations["primary_allocation"], "mode": JOINT_TREND_MODE, "comparison": COMPARISON,
-                "label": "Координатор 72/144 часа · контекст и диапазон для трендового агента"}
-    save_report({"primary_allocation": settings, JOINT_TREND_MODE: joint_trend, CONTEXT_TREND_MODE: context_trend, CONTEXT_MODE: context_primary, BOTH_NEIGHBORS_MODE: both_primary, NEIGHBORS_MODE: neighbor_primary,
+    auxiliary_context = ForecastComparison(pooled=True, reliability_gate=True, trainer=partial(train_neighbors, neighbors=20, context=True))
+    auxiliary_rows = evaluate(windows, new_primary["monthly"], rule, historical=True,
+                              band_transform=partial(exit_bands, settings=SETTINGS["adaptive_slow"]),
+                              exit_candidates=partial(auxiliary_replays, auxiliary_context, Comparison(), AuxiliaryComparison()))
+    auxiliary_primary = combine_months(({key: row[key] for key in ("month", "return_pct", "trades")}
+                                       for row in auxiliary_rows[AUXILIARY_MODE]), reference)
+    auxiliary_report = Path('.local/coordinator-auxiliary-portfolio-impact.json')
+    if auxiliary_report.is_file():
+        expected = json.loads(auxiliary_report.read_bytes())['archive']['auxiliary_20pct']['compounded_pct']
+        if not isclose(auxiliary_primary['full']['compounded_pct'], expected, abs_tol=1e-9):
+            raise ValueError('Auxiliary candidate differs from the publication replay')
+    settings = {**allocations["primary_allocation"], "mode": AUXILIARY_MODE, "comparison": COMPARISON,
+                "label": "Координатор · дополнительная оценка пробойного агента (кандидат B)"}
+    save_report({"primary_allocation": settings, AUXILIARY_MODE: auxiliary_primary, JOINT_TREND_MODE: joint_trend, CONTEXT_TREND_MODE: context_trend, CONTEXT_MODE: context_primary, BOTH_NEIGHBORS_MODE: both_primary, NEIGHBORS_MODE: neighbor_primary,
                  RANGE_FILTER_MODE: range_primary, ADAPTIVE_SHORT_MODE: new_primary,
                  ACTIVE_MODE: active, MODE: primary,
                  PREVIOUS_MODE: previous, "coordinator_hybrid": comparison}, REPORT)
-    print(REPORT, round(joint_trend["full"]["compounded_pct"], 2))
+    print(REPORT, round(auxiliary_primary["full"]["compounded_pct"], 2))
 
 
 if __name__ == "__main__":
