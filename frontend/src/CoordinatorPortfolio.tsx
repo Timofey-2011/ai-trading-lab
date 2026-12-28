@@ -14,6 +14,11 @@ type Allocation = {
   monthly: Month[]
   synthetic_bear?: { median_pct: number; worst_pct: number; negative_years: number }
 }
+type DirectionMetrics = { trend: { count: number; models: { asset: { accuracy: number }; asset_and_flow: { accuracy: number } } } }
+type FlowDiagnostic = {
+  mode: string; status: 'shadow' | 'unavailable'; archive_holdout?: DirectionMetrics;
+  virtual_group_1?: DirectionMetrics; virtual_group_2?: DirectionMetrics;
+}
 export type CoordinatorReport = {
   primary_allocation: { mode: 'coordinator_auxiliary_breakout' | 'coordinator_context_range_trend' | 'coordinator_similar_trades_context_trend' | 'coordinator_similar_trades_context' | 'coordinator_similar_trades_both' | 'coordinator_similar_trades' | 'coordinator_range_filter' | 'coordinator_adaptive_short' | 'coordinator_filtered_trend';
     comparison: 'coordinator_context_range_trend' | 'coordinator_similar_trades_context_trend' | 'coordinator_similar_trades_context' | 'coordinator_similar_trades_both' | 'coordinator_similar_trades' | 'coordinator_range_filter' | 'coordinator_adaptive_short' | 'coordinator_filtered_trend' | 'coordinator_filtered_90h'; selected_share: number; label?: string;
@@ -30,6 +35,7 @@ export type CoordinatorReport = {
   coordinator_filtered_90h: Allocation
   coordinator_defensive: Allocation
   coordinator_hybrid: Allocation
+  forecast_diagnostics?: { trend_hourly_flow?: FlowDiagnostic }
 }
 
 const change = (value: number) => `${value > 0 ? '+' : ''}${number.format(value)}%`
@@ -44,6 +50,12 @@ export function CoordinatorResults({ report }: { report: CoordinatorReport }) {
   const years = Object.keys(primary.years)
   const visibleYear = years.includes(selectedYear) ? selectedYear : (years.at(-1) ?? '')
   const controlMonths = new Map(control.monthly.map(row => [row.month, row]))
+  const flow = report.forecast_diagnostics?.trend_hourly_flow
+  const accuracyRows = [
+    { label: 'История 2025–2026', sample: flow?.archive_holdout },
+    { label: 'Виртуальная группа 1', sample: flow?.virtual_group_1 },
+    { label: 'Виртуальная группа 2', sample: flow?.virtual_group_2 },
+  ]
   return <>
     <p className="day-data-note">
       {settings.pairs.join(' · ')} · При сигнале координатора выбранный агент получает {share(settings.selected_share)}.
@@ -58,6 +70,15 @@ export function CoordinatorResults({ report }: { report: CoordinatorReport }) {
       {settings.mode === 'coordinator_context_range_trend' && ' Трендовые виртуальные входы проходят совместную проверку контекстным и диапазонным прогнозами.'}
       {settings.mode === 'coordinator_auxiliary_breakout' && ' Пробойные виртуальные сигналы дополнительно оцениваются вспомогательной моделью движения отдельных монет.'}
     </p>
+    {flow?.status === 'shadow' && <div className="table-scroll"><table>
+      <caption>Дополнительный прогноз трендового агента (параллельная оценка)</caption>
+      <thead><tr><th>Выборка</th><th>Наблюдения</th><th>Базовый прогноз</th><th>С потоком сделок</th></tr></thead>
+      <tbody>{accuracyRows.map(({ label, sample }) => sample && <tr key={label}>
+        <th scope="row">{label}</th><td>{sample.trend.count}</td>
+        <td>{share(sample.trend.models.asset.accuracy)}</td>
+        <td>{share(sample.trend.models.asset_and_flow.accuracy)}</td>
+      </tr>)}</tbody>
+    </table><p className="day-data-note muted">Оценка направления через час. Виртуальные исполнения основного портфеля используют прежние правила.</p></div>}
     <div className="table-scroll"><table>
       <caption>Исторические результаты при повышенных издержках</caption>
       <thead><tr><th>Год</th><th>Месяцы</th><th>Основной</th><th>{comparisonLabel}</th></tr></thead>

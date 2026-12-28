@@ -104,6 +104,33 @@ def metrics(rows, models):
     return result
 
 
+def portfolio_diagnostic(windows, allocations, frozen, previous_result):
+    """Publish the parallel forecast evaluation without changing virtual fills."""
+    flow = load_flow()
+    if not any(flow.index.values()):
+        return {'mode': 'virtual_trend_hourly_flow', 'status': 'unavailable'}
+    trainer = partial(train_neighbors, neighbors=20, context=True)
+    context = Comparison(pooled=True, reliability_gate=True, trainer=trainer)
+    archive, control = collect(windows, allocations, frozen, context, flow)
+    if not np.isclose(control['compounded_pct'], previous_result, atol=1e-8, rtol=0):
+        raise ValueError('Historical forecast opportunities differ from the frozen reference.')
+    development = [r for r in covered(archive) if r['utc'] < CUTOFF and r['labels'][LABEL][0] < CUTOFF]
+    later = [r for r in covered(archive) if r['utc'] >= CUTOFF]
+    if len(development) < 70 or any(len({r['labels'][LABEL][1] for r in part if r['leg'] == leg}) < 2
+                                     for part in (development, later) for leg in ('trend', 'breakout')):
+        return {'mode': 'virtual_trend_hourly_flow', 'status': 'unavailable'}
+    report = {'mode': 'virtual_trend_hourly_flow', 'status': 'shadow',
+              'archive_holdout': metrics(later, fit(development))}
+    confirmed = Path('.local/coordinator-flow-direction-published-audit.json')
+    if confirmed.is_file():
+        saved = json.loads(confirmed.read_bytes())
+        if saved.get('archive_holdout') == report['archive_holdout']:
+            for group in ('virtual_group_1', 'virtual_group_2'):
+                if group in saved:
+                    report[group] = saved[group]
+    return report
+
+
 def source_blocks():
     result = []
     for contracts, years in replay_archives():

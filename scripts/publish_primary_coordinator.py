@@ -50,6 +50,7 @@ def main():
     from scripts.evaluate_coordinator_calibrated_forecast import Comparison as ForecastComparison
     from scripts.evaluate_coordinator_context_range_combination import replays as joint_replays
     from scripts.evaluate_coordinator_auxiliary import AuxiliaryComparison, replays as auxiliary_replays
+    from scripts.audit_coordinator_flow_direction import portfolio_diagnostic
     from scripts.evaluate_coordinator_similar_trades import train_neighbors
     from scripts.evaluate_coordinator_regime_defense import evaluate
     from scripts.evaluate_defensive_90h_drawdown import FILTERED_90H, RETURN_REPORT
@@ -126,10 +127,12 @@ def main():
             raise ValueError('Auxiliary candidate differs from the publication replay')
     settings = {**allocations["primary_allocation"], "mode": AUXILIARY_MODE, "comparison": COMPARISON,
                 "label": "Координатор · дополнительная оценка пробойного агента (кандидат B)"}
+    flow_diagnostic = portfolio_diagnostic(windows, new_primary['monthly'], rule, joint_trend['full']['compounded_pct'])
     save_report({"primary_allocation": settings, AUXILIARY_MODE: auxiliary_primary, JOINT_TREND_MODE: joint_trend, CONTEXT_TREND_MODE: context_trend, CONTEXT_MODE: context_primary, BOTH_NEIGHBORS_MODE: both_primary, NEIGHBORS_MODE: neighbor_primary,
                  RANGE_FILTER_MODE: range_primary, ADAPTIVE_SHORT_MODE: new_primary,
                  ACTIVE_MODE: active, MODE: primary,
-                 PREVIOUS_MODE: previous, "coordinator_hybrid": comparison}, REPORT)
+                 PREVIOUS_MODE: previous, "coordinator_hybrid": comparison,
+                 'forecast_diagnostics': {'trend_hourly_flow': flow_diagnostic}}, REPORT)
     print(REPORT, round(auxiliary_primary["full"]["compounded_pct"], 2))
 
 
