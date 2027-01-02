@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Приближённый учебный наблюдаемый фильтр и диагностика скрытых параметров AEAB-9.3/9.5 запускаются `python -m scripts.audit_aeab9_observable_approximation`. Отчёт `.local/aeab9-observable-approximation.json`. Метод приближённый и не задаёт строгого предела O2.
+
 Учебные тесты AEAB-9.6/9.7 запускаются `python -m scripts.audit_aeab9_soft_shift`. Результаты двух независимых синтетических наборов сохраняются в `.local/aeab9-soft-shift.json`.
 
 Первый этап AEAB-9 выполняется `python -m scripts.audit_aeab9_first_stage`. Изолированная синтетическая вентиляция, замороженные HGB, два независимых теста и эталон O1 с задержанным наблюдением. Отчёт `.local/aeab9-first-stage.json`.
