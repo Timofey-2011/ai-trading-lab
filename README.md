@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Учебный эксперимент распределения времени до смены измеряемого состояния на MetroPT-3 запускается `python -m scripts.audit_nonfinancial_transition_distribution`; официальный архив Davari et al., DOI 10.24432/C5VW3R, CC BY 4.0, https://archive.ics.uci.edu/static/public/791/metropt%2B3%2Bdataset.zip хранится в `.local/metropt-791.zip`. Отчёт `.local/nonfinancial-transition-distribution.json`.
+
 Независимое расширение AEAB-5 на HAR70+ запускается `python -m scripts.audit_nonfinancial_har70_transition_replication`; официальный архив Logacjov & Ustad, DOI 10.24432/C5CW3D, CC BY 4.0, https://archive.ics.uci.edu/static/public/780/har70.zip хранится в `.local/har70-780.zip` рядом с `.local/harth-779.zip`. Отчёт `.local/nonfinancial-har70-transition-replication.json`.
 
 Учебный эксперимент AEAB-5 на HARTH (Logacjov et al., DOI 10.24432/C5NC90, CC BY 4.0) запускается `python -m scripts.audit_nonfinancial_harth_transition`; официальный архив https://archive.ics.uci.edu/static/public/779/harth.zip хранится в `.local/harth-779.zip`. Основной отчёт `.local/nonfinancial-harth-transition.json`; отдельная исследовательская оценка после аудита `python -m scripts.audit_nonfinancial_harth_transition --exploratory-audit-eligible` записывает `.local/nonfinancial-harth-transition-exploratory.json`.
