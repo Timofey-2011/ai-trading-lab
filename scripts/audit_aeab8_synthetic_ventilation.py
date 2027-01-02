@@ -31,9 +31,10 @@ HOURS = 672
 TRAIN_SEED, DEV_SEED, TEST_SEED = 741101, 741102, 741103
 
 
-def episodes(seed, count, shifted, offset):
+def episodes(seed, count, shifted, offset, *, return_state=False):
     rng = np.random.default_rng(seed)
     rows = []
+    states = []
     for episode in range(count):
         weather = rng.normal(size=(HOURS, 3))
         activity = rng.normal(size=HOURS)
@@ -48,7 +49,11 @@ def episodes(seed, count, shifted, offset):
         start = int(dates[0]); end = int(dates[-1]) + 3600
         samples = collect_site(dates, state, sensors, 0, 1, 0., train_end=start, test_start=end, local_offset_hours=0)
         rows.extend((episode, target, base, past) for _, target, base, past in samples)
-    return tuple(np.asarray(values) for values in zip(*rows))
+        if return_state:
+            states.extend((state[(timestamp - start) // 3600], persistence,
+                           (timestamp - start) // 3600, episode) for timestamp, _, _, _ in samples)
+    result = tuple(np.asarray(values) for values in zip(*rows))
+    return (result, np.asarray(states)) if return_state else result
 
 
 def scores(y, probability):
