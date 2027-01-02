@@ -63,6 +63,19 @@ def bayes_metrics(y, probability):
             'expected_class_priors': priors.tolist()}
 
 
+def observed_accuracy_interval(groups, labels, decisions, classes):
+    """Descriptive post-run uncertainty; resample independent chambers."""
+    keys = np.unique(groups)
+    totals = np.array([np.bincount(labels[groups == key], minlength=classes) for key in keys])
+    correct = np.array([np.bincount(labels[(groups == key) & (labels == decisions)], minlength=classes) for key in keys])
+    sample = np.random.default_rng(741108).integers(len(keys), size=(9999, len(keys)))
+    denominator = totals[sample].sum(axis=1)
+    numerator = correct[sample].sum(axis=1)
+    valid = (denominator > 0).all(axis=1)
+    balanced = (numerator[valid] / denominator[valid]).mean(axis=1)
+    return np.quantile(balanced, [.025, .975]).tolist()
+
+
 def run():
     evaluations = {}
     for label, seed in [('exploratory', TEST_SEED), ('fresh', 741105)]:
@@ -72,6 +85,10 @@ def run():
         # Smoothing only for finite-simulation log loss; probability metrics use original probabilities.
         observed = scores(target, (probability * DRAWS + .5) / (DRAWS + 2.5))
         metrics = bayes_metrics(target, probability)
+        adjusted = probability / probability.mean(axis=0)
+        binary = np.column_stack((probability[:, 4], probability[:, :4].sum(axis=1)))
+        metrics['descriptive_observed_5_interval_95'] = observed_accuracy_interval(groups, target, adjusted.argmax(axis=1), 5)
+        metrics['descriptive_observed_12h_interval_95'] = observed_accuracy_interval(groups, (target < 4).astype(int), (binary / binary.mean(axis=0)).argmax(axis=1), 2)
         metrics.update({'observed': observed, 'anchors': len(target), 'episodes': len(np.unique(groups)),
                         'classes': np.bincount(target, minlength=5).tolist()})
         evaluations[label] = metrics
