@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Расширенный учебный эталон исходного синтетического расписания запускается `python -m scripts.audit_aeab9_schedule_observable`. Отчёт `.local/aeab9-schedule-observable.json` атомарно обновляется после каждой независимой группы. Это дискретное приближение, не строгий популяционный предел.
+
 Аудит идентичности искусственного календаря AEAB-9 запускается `python -m scripts.audit_aeab9_calendar_identity`. Отчёт `.local/aeab9-calendar-audit.json`.
 
 Парное сравнение всех уровней AEAB-9.4 на новых синтетических камерах запускается `python -m scripts.audit_aeab9_matched_decomposition`; отчёт `.local/aeab9-matched-decomposition.json`.
