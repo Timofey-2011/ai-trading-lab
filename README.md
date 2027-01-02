@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Отдельный учебный тест AEAB-8 на синтетических датчиках вентиляции без внешних данных запускается `python -m scripts.audit_aeab8_synthetic_ventilation`. Используются `requirements-research.txt` и не более двух вычислительных потоков модели. Отчёт `.local/aeab8-synthetic-ventilation.json` содержит результаты пяти условий, сравнение контролей и интервалы по независимым эпизодам.
+
 Независимая репликация AEAB-8 запускается `python -m scripts.audit_nonfinancial_mexico_robustness_replication --audit-only` для аудита покрытия, затем без флага для проверки. Официальные RAMA/REDMET CDMX за 2021–2025 годы (https://www.aire.cdmx.gob.mx/rama.php и https://www.aire.cdmx.gob.mx/redmet.php) сохраняются `.local/mexico-21RAMA.zip` … `.local/mexico-25RAMA.zip` и аналогично REDMET; зависимости `pip install -r requirements-research.txt`. Отчёты `.local/nonfinancial-mexico-coverage-audit.json` и `.local/nonfinancial-mexico-robustness-replication.json`.
 
 Учебный стресс-тест AEAB-7 устойчивости измерений запускается `python -m scripts.audit_nonfinancial_sensor_robustness`; официальный архив UCI Beijing Multi-Site Air Quality (Chen, 2017, DOI 10.24432/C5RK5G, CC BY 4.0) https://archive.ics.uci.edu/static/public/501/beijing%2Bmulti%2Bsite%2Bair%2Bquality%2Bdata.zip сохраняется в `.local/airquality-501.zip`. Отчёт `.local/nonfinancial-sensor-robustness.json`.
