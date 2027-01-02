@@ -31,8 +31,10 @@ HOURS = 672
 TRAIN_SEED, DEV_SEED, TEST_SEED = 741101, 741102, 741103
 
 
-def episodes(seed, count, shifted, offset, *, return_state=False, return_previous=False):
+def episodes(seed, count, shifted, offset, *, return_state=False, return_previous=False, persistence_range=None, sensor_noise=None):
     rng = np.random.default_rng(seed)
+    persistence_range = persistence_range or ((.72, .91) if shifted else (.60, .85))
+    sensor_noise = (.22 if shifted else .12) if sensor_noise is None else sensor_noise
     rows = []
     states = []
     previous_states = []
@@ -40,12 +42,12 @@ def episodes(seed, count, shifted, offset, *, return_state=False, return_previou
         weather = rng.normal(size=(HOURS, 3))
         activity = rng.normal(size=HOURS)
         state = np.zeros(HOURS)
-        persistence = rng.uniform(.72, .91) if shifted else rng.uniform(.60, .85)
+        persistence = rng.uniform(*persistence_range)
         for hour in range(1, HOURS):
             cycle = np.sin(2 * np.pi * hour / 24 + episode)
             state[hour] = persistence * state[hour - 1] + .55 * activity[hour] + .20 * weather[hour, 0] + .36 * cycle
         sensors = np.column_stack((state, activity, state + weather[:, 1], activity - weather[:, 0], weather))
-        sensors += rng.normal(0, .22 if shifted else .12, sensors.shape)
+        sensors += rng.normal(0, sensor_noise, sensors.shape)
         dates = (offset + episode * HOURS + np.arange(HOURS)) * 3600
         start = int(dates[0]); end = int(dates[-1]) + 3600
         samples = collect_site(dates, state, sensors, 0, 1, 0., train_end=start, test_start=end, local_offset_hours=0)
