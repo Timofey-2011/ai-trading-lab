@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Карта 81 комбинации синтетических условий AEAB-9.10 запускается `python -m scripts.audit_aeab9_predictability_map`. Отчёт `.local/aeab9-predictability-map.json` содержит два повторения и атомарно записывается после каждой комбинации.
+
 Расширенный учебный эталон исходного синтетического расписания запускается `python -m scripts.audit_aeab9_schedule_observable`. Отчёт `.local/aeab9-schedule-observable.json` атомарно обновляется после каждой независимой группы. Это дискретное приближение, не строгий популяционный предел.
 
 Аудит идентичности искусственного календаря AEAB-9 запускается `python -m scripts.audit_aeab9_calendar_identity`. Отчёт `.local/aeab9-calendar-audit.json`.
