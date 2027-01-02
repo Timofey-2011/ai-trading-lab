@@ -23,6 +23,7 @@ Physical onset can precede annotation, even with a guard. No finance data.
 from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile
+import argparse
 
 import numpy as np
 import pandas as pd
@@ -221,6 +222,9 @@ def paired_interval(active,control):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--exploratory-audit-eligible',action='store_true',help='Post-audit exploratory analysis retaining all subjects for false alerts; not confirmation.')
+    args = parser.parse_args()
     with ZipFile(ARCHIVE) as archive:
         names = sorted(n for n in archive.namelist() if n.lower().endswith('.csv'))
         assert len(names) == 22
@@ -232,9 +236,13 @@ def main():
     audit = {str(guard):{name:{'events':len(row[guard]['events']),'anchors':len(row[guard]['anchors']),
                  'positive_anchors':int(row[guard]['target'].sum()),'eligible_hours':row[guard]['eligible_hours'],
                  'standing_samples':row[guard]['standing_samples'],'rows':row[guard]['rows'],'segments':row[guard]['segments']} for name,row in data.items()} for guard in GUARDS}
-    sufficient = all(sum(audit['2'][name]['events'] for name in split) >= minimum for split,minimum in zip(splits,(50,20,50))) and all(audit['2'][name]['events'] >= 1 for name in splits[2])
-    report = {'design':__doc__,'source_sha256':sha256(ARCHIVE.read_bytes()).hexdigest(),'splits':splits,'audit':audit,'sufficient':sufficient}
-    if not sufficient:
+    minimum_counts = all(sum(audit['2'][name]['events'] for name in split) >= minimum for split,minimum in zip(splits,(50,20,50)))
+    event_groups = sum(audit['2'][name]['events'] >= 1 for name in splits[2])
+    sufficient = minimum_counts and event_groups == 10
+    exploratory = args.exploratory_audit_eligible and minimum_counts and event_groups >= 8 and not sufficient
+    report = {'design':__doc__,'source_sha256':sha256(ARCHIVE.read_bytes()).hexdigest(),'splits':splits,'audit':audit,'sufficient':sufficient,
+              'exploratory':exploratory,'event_groups':event_groups}
+    if not sufficient and not exploratory:
         report['criterion_met'] = False
         report['decision'] = 'Insufficient eligible events; no models evaluated.'
     else:
@@ -247,11 +255,12 @@ def main():
         success = (active['false_per_hour'] <= 2 and (active['median_lead'] or 0) >= 2 and
                    all(row['pooled_gain']>=.05 and row['interval_95'][0]>0 for row in comparisons.values()))
         close = all(row['interval_95'][1]<.05 for row in comparisons.values())
-        report.update({'results':results,'comparisons':comparisons,'criterion_met':success,
-                       'decision':'Confirmed' if success else ('Close branch' if close else 'Inconclusive or failed criteria')})
-    save_report(report,Path('.local/nonfinancial-harth-transition.json'))
+        report.update({'results':results,'comparisons':comparisons,'criterion_met':success and sufficient,
+                       'decision':'Exploratory only; insufficient registered groups' if exploratory else ('Confirmed' if success else ('Close branch' if close else 'Inconclusive or failed criteria'))})
+    filename = 'nonfinancial-harth-transition-exploratory.json' if args.exploratory_audit_eligible else 'nonfinancial-harth-transition.json'
+    save_report(report,Path('.local')/filename)
     print(report.get('decision'),report.get('comparisons'),flush=True)
-    if sufficient:
+    if sufficient or exploratory:
         print({m:r['test']['pooled'] for m,r in report['results']['2'].items()},flush=True)
 
 
