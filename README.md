@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Аудит идентичности искусственного календаря AEAB-9 запускается `python -m scripts.audit_aeab9_calendar_identity`. Отчёт `.local/aeab9-calendar-audit.json`.
+
 Парное сравнение всех уровней AEAB-9.4 на новых синтетических камерах запускается `python -m scripts.audit_aeab9_matched_decomposition`; отчёт `.local/aeab9-matched-decomposition.json`.
 
 Независимая численная сверка наблюдаемого синтетического фильтра запускается `python -m scripts.audit_aeab9_particle_verification`; отчёт `.local/aeab9-particle-verification.json`.
