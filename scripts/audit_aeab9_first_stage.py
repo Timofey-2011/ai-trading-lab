@@ -116,8 +116,12 @@ def observed_interval(groups, labels, a, b, indices):
     def correct(pred):
         return np.array([np.bincount(labels[(groups == key) & (pred == labels)], minlength=5) for key in keys])
     n = total[indices].sum(axis=1)
-    diff = (correct(b)[indices].sum(axis=1) - correct(a)[indices].sum(axis=1)) / n
-    values = diff.mean(axis=1)
+    # Balanced accuracy for five classes requires every class in the resample.
+    valid = (n > 0).all(axis=1)
+    if not valid.any():
+        raise ValueError('No bootstrap resamples contain every class')
+    numerator = correct(b)[indices].sum(axis=1) - correct(a)[indices].sum(axis=1)
+    values = (numerator[valid] / n[valid]).mean(axis=1)
     return np.quantile(values, [.025, .975]).tolist()
 
 
