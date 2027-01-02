@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Учебные тесты AEAB-9.6/9.7 запускаются `python -m scripts.audit_aeab9_soft_shift`. Результаты двух независимых синтетических наборов сохраняются в `.local/aeab9-soft-shift.json`.
+
 Первый этап AEAB-9 выполняется `python -m scripts.audit_aeab9_first_stage`. Изолированная синтетическая вентиляция, замороженные HGB, два независимых теста и эталон O1 с задержанным наблюдением. Отчёт `.local/aeab9-first-stage.json`.
 
 Учебный эталон AEAB-8 запускается `python -m scripts.audit_aeab8_synthetic_oracle`. Использует синтетические камеры и 8192 независимые условные траектории на наблюдение; отчёт `.local/aeab8-synthetic-oracle.json` сравнивает старый и новый наборы, а при наличии предыдущего отчёта также RPS прежней архитектуры.
