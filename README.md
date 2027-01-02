@@ -1,5 +1,75 @@
 # AI Trading Lab
 
+Учебная проверка информативности временного порядка на WISDM Activity Prediction v1.1 запускается `python -m scripts.audit_nonfinancial_temporal_information`, предварительно скачав официальный архив в `.local/wisdm-ar-v1.1.tar.gz` (https://www.cis.fordham.edu/wisdm/dataset.php). Отчёт `.local/nonfinancial-temporal-information.json`. Источник: Kwapisz, Weiss, Moore (2010), Activity Recognition using Cell Phone Accelerometers; оригинальный README сохранён в архиве.
+
+Учебную проверку переноса диагностического инструментария на UCI Human Activity Recognition Using Smartphones (Reyes-Ortiz et al., 2013, DOI 10.24432/C54S4K, CC BY 4.0) можно запустить `python -m scripts.audit_nonfinancial_har_transfer`, предварительно скачав официальный архив в `.local/uci-har-240.zip` (https://archive.ics.uci.edu/static/public/240/human%2Bactivity%2Brecognition%2Busing%2Bsmartphones.zip). Отчёт `.local/nonfinancial-har-transfer.json`.
+
+Точный учебный расчёт диагностической ёмкости AEAB-3 запускается `python -m scripts.audit_synthetic_diagnostic_capacity`. Отчёт `.local/synthetic-diagnostic-capacity.json` содержит конечный оптимум, независимую проверку всех сценариев и проверку худшего случая.
+
+Учебный эксперимент диагностики сочетаний дефектов при неполных и ошибочных измерениях запускается `python -m scripts.audit_synthetic_composite_diagnosis`. Отчёт `.local/synthetic-composite-diagnosis.json` содержит результаты по 20 независимым группам и трём контрактам наблюдения.
+
+Учебный эксперимент последовательного получения свидетельств (AEAB-1) запускается `python -m scripts.audit_synthetic_sequential_evidence`. Отчёт `.local/synthetic-sequential-evidence.json` содержит результаты калибровки и 20 подтверждающих групп, контрфактические пары и ограничение бюджета.
+
+Учебная диагностика целостности синтетических записей запускается `python -m scripts.audit_synthetic_diagnostic_investigator`. Отчёт `.local/synthetic-diagnostic-investigator.json` сравнивает четыре способа выбора проверок при одинаковом бюджете и независимой верификации свидетельств.
+
+Тест доказуемой эквивалентности скрытых искусственных автоматов запускается `python -m scripts.audit_synthetic_bounded_equivalence_verification`. Отчёт `.local/synthetic-bounded-equivalence-verification.json` содержит стоимость сертификатов и проверку редких исключений.
+
+Учебное восстановление скрытой конечной абстракции запускается `python -m scripts.audit_synthetic_hidden_state_abstraction_learning`. Отчёт `.local/synthetic-hidden-state-abstraction-learning.json` сравнивает пассивный и активные способы с учётом разной доступности проверки эквивалентности.
+
+Учебный эксперимент причинной абстракции запускается `python -m scripts.audit_synthetic_causal_abstraction`. Отчёт `.local/synthetic-causal-abstraction.json` содержит минимальные разбиения, проверку переходов и контрпримеры для трёх наборов воздействий.
+
+Точный учебный эталон автономного исследователя запускается `python -m scripts.audit_synthetic_optimal_researcher`. Отчёт `.local/synthetic-optimal-researcher.json` содержит оптимальные деревья, независимо проверенные на исходной конечной библиотеке правил.
+
+Учебный эксперимент активного опровержения запускается `python -m scripts.audit_synthetic_active_falsification`. Отчёт `.local/synthetic-active-falsification.json` сравнивает способы дополнительных проверок при одинаковой исходной идентификации.
+
+Учебный эксперимент расширения гипотез через контрпримеры запускается `python -m scripts.audit_synthetic_counterexample_researcher`. Отчёт `.local/synthetic-counterexample-researcher.json` содержит независимые группы известных, грамматически новых и внешних механизмов.
+
+Учебный эксперимент автономного исследователя запускается `python -m scripts.audit_synthetic_autonomous_researcher`. Отчёт `.local/synthetic-autonomous-researcher.json` сравнивает активный, случайный и фиксированный планы на искусственных конечных механизмах.
+
+Нефинансовый контроль существующей архитектуры запускается `python -m scripts.audit_nonfinancial_bike_benchmark`. Публичный набор UCI Bike Sharing, Fanaee-T (2013), DOI 10.24432/C5W894, CC BY 4.0, хранится локально в `.local/research/nonfinancial-benchmark`; там же отчёт `bike-sharing-lab-architecture.json`.
+
+Контролируемый искусственный эксперимент конкурирующих сценариев запускается командой `python -m scripts.audit_synthetic_competing_scenarios`. Итог `.local/synthetic-competing-scenarios.json` содержит сравнение плотности и знаковой точности на независимых искусственных наблюдениях. Метки генератора используются только в обучении.
+
+Пределы обнаружения повреждений проверяются командой `python -m scripts.audit_synthetic_depth_corruption` на искусственных потоках с известным эталоном. Отчёт `.local/synthetic-depth-corruption-audit.json` сравнивает предупреждения проверки исходных ID и структурной проверки нормализованных уровней с фактическими расхождениями искусственного эталона.
+
+Проверка доверительных интервалов на зависимых искусственных наблюдениях запускается `python -m scripts.audit_synthetic_cluster_uncertainty`. Эксперимент сравнивает интервалы с независимыми строками, парами в рамках даты и группами дат при известной дисперсии генератора. Результат `.local/synthetic-cluster-uncertainty-audit.json` предназначен для проверки статистической процедуры; параметры искусственны.
+
+Эксперимент различимости причин ухудшения запускается `python -m scripts.audit_synthetic_shift_identifiability`. Он сравнивает два искусственных механизма с одинаковым наблюдаемым распределением и проверку с дополнительным независимым измерением. Результат `.local/synthetic-shift-identifiability-audit.json` относится только к заданной гауссовской системе.
+
+Проверка различий между калибровкой, классификацией и различимостью запускается `python -m scripts.audit_synthetic_calibration_metrics`. На искусственных данных с известными вероятностями сравниваются точность, ROC-AUC, log loss и разложение Brier на надёжность, различимость и неопределённость. Отчёт `.local/synthetic-calibration-metrics-audit.json` не содержит оценки рыночной стратегии.
+
+Проверка различимости дублирующей и дополнительной информации запускается `python -m scripts.audit_synthetic_incremental_information`. Два искусственных измерительных канала имеют одинаковую попарную корреляцию, но различную условную информативность; сравнение выполняется с известными вероятностями и одинаковыми исходами внутри каждой постановки. Отчёт `.local/synthetic-incremental-information-audit.json` относится только к искусственной системе.
+
+Контролируемая проверка калибровки при искусственном сдвиге запускается `python -m scripts.audit_synthetic_calibration_shift`. Она сравнивает замороженную модель, поправку по исторически доступным искусственным исходам и известную генератору вероятность при изменениях частоты классов и условного распределения. Отчёт `.local/synthetic-calibration-shift-audit.json` не оценивает рыночные прогнозы.
+
+Контролируемый искусственный эксперимент влияния представления наблюдений запускается `python -m scripts.audit_synthetic_recording_representation`. Фиксированные классификаторы латентной искусственной активности сравниваются при изменении числа строк на группу и потере групп. Отчёт `.local/synthetic-recording-representation-audit.json` показывает, как различаются измерительные искажения в известном генераторе, и не оценивает направление цены.
+
+Контролируемый учебный эксперимент обнаружения деградации последовательного классификатора запускается командой `python -m scripts.audit_synthetic_temporal_diagnostics`. Локальный отчёт `.local/synthetic-temporal-diagnostics.json` сравнивает диагностику по входам и по завершённым искусственным меткам на пяти сценариях с независимой калибровкой порогов.
+
+Чувствительность к частичным изменениям, задержке меток и сопоставлению двух искусственных измерителей проверяется `python -m scripts.audit_synthetic_diagnostic_resolution`. Отчёт `.local/synthetic-diagnostic-resolution.json` включает доли тревог и задержку обнаружения среди сработавших случаев.
+
+Сравнение скользящих и накопительных диагностик слабых искусственных изменений запускается `python -m scripts.audit_synthetic_weak_change_detection`; отчёт `.local/synthetic-weak-change-detection.json` содержит результаты двух независимо сгенерированных групп с одинаковым целевым уровнем ложных тревог.
+
+Проверка различимости одновременных причин искусственной деградации через несколько измерителей запускается `python -m scripts.audit_synthetic_mixed_change_identification`. Отчёт `.local/synthetic-mixed-change-identification.json` включает ошибки диагностики и долю неопределённых результатов при нарушении предпосылок измерительной модели.
+
+Учебная калибровка вероятностей с задержкой искусственных меток запускается `python -m scripts.audit_synthetic_delayed_calibration`. Отчёт `.local/synthetic-delayed-calibration.json` содержит Brier, log loss, ECE, accuracy и парные интервалы по двум группам траекторий.
+
+Независимое повторение калибровки на другом искусственном генераторе запускается `python -m scripts.audit_synthetic_delayed_calibration_confirmation`. Отчёт `.local/synthetic-delayed-calibration-confirmation.json` содержит результаты неизменного протокола и отдельного сценария чередующихся условий.
+
+Стресс-проверка калибровки при чередующихся искусственных условиях запускается `python -m scripts.audit_synthetic_calibration_switching`. Отчёт `.local/synthetic-calibration-switching.json` сравнивает прежний метод с постоянной вероятностью 0,5 при различных длительностях условий.
+
+Проверка обнаружения устаревшей калибровки по завершённым искусственным меткам запускается `python -m scripts.audit_synthetic_stale_calibration`. Отчёт `.local/synthetic-stale-calibration.json` содержит чувствительность, ложные тревоги и интервалы бутстрепа по целым траекториям.
+
+Учебный расчёт информационного предела скрытого марковского состояния выполняется `python -m scripts.audit_synthetic_hidden_state_limit`. Отчёт `.local/synthetic-hidden-state-limit.json` сравнивает точное запаздывающее состояние и искусственный независимый измеритель текущего состояния.
+
+Проверка калибровки при редких, запаздывающих и выборочно отсутствующих искусственных метках запускается `python -m scripts.audit_synthetic_calibration_missing_labels`. Отчёт `.local/synthetic-calibration-missing-labels.json` отражает показатели вероятностей и количество доступных меток.
+
+Пределы определимости частот исходов при выборочно отсутствующих искусственных метках проверяются `python -m scripts.audit_synthetic_missingness_identification`. Отчёт `.local/synthetic-missingness-identification.json` содержит охват фактических частот, ширину границ и чувствительность к предпосылке о механизме отбора.
+
+Случайная контрольная разметка искусственных наблюдений проверяется `python -m scripts.audit_synthetic_random_label_audit`. Отчёт `.local/synthetic-random-label-audit.json` содержит одновременный охват частот и сокращение границ при трёх объёмах случайной разметки.
+
+Независимое повторение на другом искусственном генераторе запускается `python -m scripts.audit_synthetic_random_label_audit_confirmation`. Отчёт `.local/synthetic-random-label-audit-confirmation.json` содержит проверку неизменного протокола при нелинейных, редких и смешанных исходах и новых механизмах пропусков.
+
 Локальная лаборатория для проверки гипотез о криптовалютных рынках. Версия 0.7.0 добавляет портфельные издержки, архив стакана и хронологическую проверку Meta-Agent.
 
 ## Запуск в Windows
