@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Учебный эксперимент AEAB-6 минимально достаточной информации запускается `python -m scripts.audit_nonfinancial_minimal_information`. Официальный архив UCI Appliances Energy Prediction (Candanedo, 2017, DOI 10.24432/C5VC8G, CC BY 4.0) https://archive.ics.uci.edu/static/public/374/appliances%2Benergy%2Bprediction.zip сохраняется в `.local/appliances-374.zip`. Отчёт `.local/nonfinancial-minimal-information.json`.
+
 Учебный эксперимент распределения времени до смены измеряемого состояния на MetroPT-3 запускается `python -m scripts.audit_nonfinancial_transition_distribution`; официальный архив Davari et al., DOI 10.24432/C5VW3R, CC BY 4.0, https://archive.ics.uci.edu/static/public/791/metropt%2B3%2Bdataset.zip хранится в `.local/metropt-791.zip`. Отчёт `.local/nonfinancial-transition-distribution.json`.
 
 Независимое расширение AEAB-5 на HAR70+ запускается `python -m scripts.audit_nonfinancial_har70_transition_replication`; официальный архив Logacjov & Ustad, DOI 10.24432/C5CW3D, CC BY 4.0, https://archive.ics.uci.edu/static/public/780/har70.zip хранится в `.local/har70-780.zip` рядом с `.local/harth-779.zip`. Отчёт `.local/nonfinancial-har70-transition-replication.json`.
