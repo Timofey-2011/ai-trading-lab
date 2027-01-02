@@ -71,11 +71,11 @@ def load_source():
     return frames
 
 
-def collect_site(dates,concentration,measurements,site_index,site_count,threshold):
+def collect_site(dates,concentration,measurements,site_index,site_count,threshold,*,train_end=TRAIN_END,test_start=TEST_START,local_offset_hours=8):
     # Missing target values split runs, including when a transition is unknown.
     valid = np.isfinite(concentration)
     boundary = (np.diff(dates)!=3600)|~valid[:-1]|~valid[1:]
-    for cutoff in (TRAIN_END,TEST_START):
+    for cutoff in (train_end,test_start):
         boundary |= (dates[:-1]<cutoff)&(dates[1:]>=cutoff)
     bounds = np.r_[0,np.flatnonzero(boundary)+1,len(dates)]
     rows = []
@@ -92,8 +92,8 @@ def collect_site(dates,concentration,measurements,site_index,site_count,threshol
                 continue
             next_anchor = i+STRIDE
             elapsed = i-previous_high
-            clock = (dates[i]+8*3600)%86400/86400
-            annual = (dates[i]+8*3600)%(365.2425*86400)/(365.2425*86400)
+            clock = (dates[i]+local_offset_hours*3600)%86400/86400
+            annual = (dates[i]+local_offset_hours*3600)%(365.2425*86400)/(365.2425*86400)
             site = np.eye(site_count)[site_index]
             base = np.r_[elapsed,np.log1p(elapsed),np.sin(2*np.pi*clock),np.cos(2*np.pi*clock),np.sin(2*np.pi*annual),np.cos(2*np.pi*annual),site]
             past = measurements[i-HISTORY-DELAY:i].copy()
