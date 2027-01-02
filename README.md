@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Парное сравнение всех уровней AEAB-9.4 на новых синтетических камерах запускается `python -m scripts.audit_aeab9_matched_decomposition`; отчёт `.local/aeab9-matched-decomposition.json`.
+
 Независимая численная сверка наблюдаемого синтетического фильтра запускается `python -m scripts.audit_aeab9_particle_verification`; отчёт `.local/aeab9-particle-verification.json`.
 
 Учебные проверки ценности измерения и контрфактических близнецов AEAB-9.8/9.9 запускаются `python -m scripts.audit_aeab9_information_twins`; отчёт `.local/aeab9-information-twins.json`.
