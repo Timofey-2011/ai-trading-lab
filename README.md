@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Учебные проверки ценности измерения и контрфактических близнецов AEAB-9.8/9.9 запускаются `python -m scripts.audit_aeab9_information_twins`; отчёт `.local/aeab9-information-twins.json`.
+
 Приближённый учебный наблюдаемый фильтр и диагностика скрытых параметров AEAB-9.3/9.5 запускаются `python -m scripts.audit_aeab9_observable_approximation`. Отчёт `.local/aeab9-observable-approximation.json`. Метод приближённый и не задаёт строгого предела O2.
 
 Учебные тесты AEAB-9.6/9.7 запускаются `python -m scripts.audit_aeab9_soft_shift`. Результаты двух независимых синтетических наборов сохраняются в `.local/aeab9-soft-shift.json`.
