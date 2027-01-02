@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Учебный стресс-тест AEAB-7 устойчивости измерений запускается `python -m scripts.audit_nonfinancial_sensor_robustness`; официальный архив UCI Beijing Multi-Site Air Quality (Chen, 2017, DOI 10.24432/C5RK5G, CC BY 4.0) https://archive.ics.uci.edu/static/public/501/beijing%2Bmulti%2Bsite%2Bair%2Bquality%2Bdata.zip сохраняется в `.local/airquality-501.zip`. Отчёт `.local/nonfinancial-sensor-robustness.json`.
+
 Учебный эксперимент AEAB-6 минимально достаточной информации запускается `python -m scripts.audit_nonfinancial_minimal_information`. Официальный архив UCI Appliances Energy Prediction (Candanedo, 2017, DOI 10.24432/C5VC8G, CC BY 4.0) https://archive.ics.uci.edu/static/public/374/appliances%2Benergy%2Bprediction.zip сохраняется в `.local/appliances-374.zip`. Отчёт `.local/nonfinancial-minimal-information.json`.
 
 Учебный эксперимент распределения времени до смены измеряемого состояния на MetroPT-3 запускается `python -m scripts.audit_nonfinancial_transition_distribution`; официальный архив Davari et al., DOI 10.24432/C5VW3R, CC BY 4.0, https://archive.ics.uci.edu/static/public/791/metropt%2B3%2Bdataset.zip хранится в `.local/metropt-791.zip`. Отчёт `.local/nonfinancial-transition-distribution.json`.
