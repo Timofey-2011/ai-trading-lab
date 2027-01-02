@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Независимое расширение AEAB-5 на HAR70+ запускается `python -m scripts.audit_nonfinancial_har70_transition_replication`; официальный архив Logacjov & Ustad, DOI 10.24432/C5CW3D, CC BY 4.0, https://archive.ics.uci.edu/static/public/780/har70.zip хранится в `.local/har70-780.zip` рядом с `.local/harth-779.zip`. Отчёт `.local/nonfinancial-har70-transition-replication.json`.
+
 Учебный эксперимент AEAB-5 на HARTH (Logacjov et al., DOI 10.24432/C5NC90, CC BY 4.0) запускается `python -m scripts.audit_nonfinancial_harth_transition`; официальный архив https://archive.ics.uci.edu/static/public/779/harth.zip хранится в `.local/harth-779.zip`. Основной отчёт `.local/nonfinancial-harth-transition.json`; отдельная исследовательская оценка после аудита `python -m scripts.audit_nonfinancial_harth_transition --exploratory-audit-eligible` записывает `.local/nonfinancial-harth-transition-exploratory.json`.
 
 Учебная проверка информативности временного порядка на WISDM Activity Prediction v1.1 запускается `python -m scripts.audit_nonfinancial_temporal_information`, предварительно скачав официальный архив в `.local/wisdm-ar-v1.1.tar.gz` (https://www.cis.fordham.edu/wisdm/dataset.php). Отчёт `.local/nonfinancial-temporal-information.json`. Источник: Kwapisz, Weiss, Moore (2010), Activity Recognition using Cell Phone Accelerometers; оригинальный README сохранён в архиве.
