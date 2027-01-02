@@ -1,5 +1,7 @@
 # AI Trading Lab
 
+Независимая численная сверка наблюдаемого синтетического фильтра запускается `python -m scripts.audit_aeab9_particle_verification`; отчёт `.local/aeab9-particle-verification.json`.
+
 Учебные проверки ценности измерения и контрфактических близнецов AEAB-9.8/9.9 запускаются `python -m scripts.audit_aeab9_information_twins`; отчёт `.local/aeab9-information-twins.json`.
 
 Приближённый учебный наблюдаемый фильтр и диагностика скрытых параметров AEAB-9.3/9.5 запускаются `python -m scripts.audit_aeab9_observable_approximation`. Отчёт `.local/aeab9-observable-approximation.json`. Метод приближённый и не задаёт строгого предела O2.
