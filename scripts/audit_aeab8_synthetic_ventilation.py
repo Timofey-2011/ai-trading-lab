@@ -31,10 +31,11 @@ HOURS = 672
 TRAIN_SEED, DEV_SEED, TEST_SEED = 741101, 741102, 741103
 
 
-def episodes(seed, count, shifted, offset, *, return_state=False):
+def episodes(seed, count, shifted, offset, *, return_state=False, return_previous=False):
     rng = np.random.default_rng(seed)
     rows = []
     states = []
+    previous_states = []
     for episode in range(count):
         weather = rng.normal(size=(HOURS, 3))
         activity = rng.normal(size=HOURS)
@@ -52,7 +53,13 @@ def episodes(seed, count, shifted, offset, *, return_state=False):
         if return_state:
             states.extend((state[(timestamp - start) // 3600], persistence,
                            (timestamp - start) // 3600, episode) for timestamp, _, _, _ in samples)
+        if return_previous:
+            previous_states.extend(state[(timestamp - start) // 3600 - 1] for timestamp, _, _, _ in samples)
     result = tuple(np.asarray(values) for values in zip(*rows))
+    if return_previous:
+        if not return_state:
+            raise ValueError("Previous state requires oracle metadata")
+        return result, np.asarray(states), np.asarray(previous_states)
     return (result, np.asarray(states)) if return_state else result
 
 
